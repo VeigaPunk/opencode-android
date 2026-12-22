@@ -1,0 +1,3 @@
+#!/system/bin/sh
+# OpenCode carries the Bun runtime; this exposes it to the agent as a JavaScript runtime.
+BUN_BE_BUN=1 exec opencode "$@"

@@ -1,0 +1,83 @@
+diff --git a/packages/core/src/filesystem/search.ts b/packages/core/src/filesystem/search.ts
+index cdba2be..53976c9 100644
+--- a/packages/core/src/filesystem/search.ts
++++ b/packages/core/src/filesystem/search.ts
+@@ -2,7 +2,7 @@ export * as FileSystemSearch from "./search"
+ 
+ import { makeLocationNode } from "../effect/app-node"
+ import path from "path"
+-import { Context, Effect, Layer, Scope } from "effect"
++import { Context, Effect, Fiber, Layer, Scope } from "effect"
+ import { Fff } from "#fff"
+ import fuzzysort from "fuzzysort"
+ import { Entry, Match } from "@opencode-ai/schema/filesystem"
+@@ -32,21 +32,45 @@ export const ripgrepLayer = Layer.effect(
+       files: [] as string[],
+       directories: [] as string[],
+     }
+-    const directories = new Set<string>()
+-    yield* ripgrep
+-      .find({
+-        cwd: location.directory,
+-        pattern: "*",
+-        limit: location.vcs ? Number.MAX_SAFE_INTEGER : 100_000,
+-        onEntry: (entry) =>
+-          Effect.sync(() => {
+-            state.files.push(entry.path)
+-            const parts = entry.path.split("/")
+-            parts.slice(0, -1).forEach((_, index) => directories.add(parts.slice(0, index + 1).join("/") + path.sep))
+-            state.directories = Array.from(directories)
+-          }),
+-      })
+-      .pipe(Effect.orDie, Effect.asVoid, Effect.forkIn(scope))
++    // Android has no file watcher here, so the list is read again when it is searched and has grown old.
++    let scanning = false
++    let scanned = 0
++    const scan = Effect.gen(function* () {
++      if (scanning || Date.now() - scanned < 2_000) return
++      scanning = true
++      const files: string[] = []
++      const directories = new Set<string>()
++      yield* ripgrep
++        .find({
++          cwd: location.directory,
++          pattern: "*",
++          limit: location.vcs ? Number.MAX_SAFE_INTEGER : 100_000,
++          onEntry: (entry) =>
++            Effect.sync(() => {
++              files.push(entry.path)
++              for (let at = entry.path.lastIndexOf("/"); at > 0; at = entry.path.lastIndexOf("/", at - 1)) {
++                const directory = entry.path.slice(0, at) + path.sep
++                if (directories.has(directory)) break
++                directories.add(directory)
++              }
++            }),
++        })
++        .pipe(
++          Effect.andThen(
++            Effect.sync(() => {
++              state.files = files
++              state.directories = Array.from(directories)
++            }),
++          ),
++          Effect.ensuring(
++            Effect.sync(() => {
++              scanning = false
++              scanned = Date.now()
++            }),
++          ),
++        )
++    }).pipe(Effect.orDie)
++    yield* scan.pipe(Effect.forkIn(scope))
+     return Service.of({
+       glob: (input) =>
+         Effect.gen(function* () {
+@@ -101,6 +125,8 @@ export const ripgrepLayer = Layer.effect(
+         }),
+       find: (input) =>
+         Effect.gen(function* () {
++          // A small project answers with fresh results; a large one answers from the last list meanwhile.
++          yield* scan.pipe(Effect.forkIn(scope), Effect.flatMap(Fiber.join), Effect.timeoutOption("300 millis"))
+           const items =
+             input.type === "file"
+               ? state.files

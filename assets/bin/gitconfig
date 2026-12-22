@@ -1,0 +1,11 @@
+[init]
+	defaultBranch = main
+[user]
+	name = OpenCode
+	email = opencode@localhost
+[credential]
+	helper = store
+[safe]
+	directory = *
+[gc]
+	auto = 0
