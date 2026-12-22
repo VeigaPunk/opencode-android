@@ -4,6 +4,8 @@
 
 This is an unofficial build. It is not made or endorsed by the OpenCode team.
 
+<img src="screenshot.png" width="280" alt="OpenCode open on a new session on Android">
+
 ## Install
 
 1. Download [`opencode-1.19.6-arm64-v8a.apk`](opencode-1.19.6-arm64-v8a.apk) on the phone and open it. Allow your browser to install apps if Android asks.
