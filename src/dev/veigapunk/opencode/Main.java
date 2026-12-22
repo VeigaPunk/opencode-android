@@ -5,13 +5,11 @@ import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.graphics.Typeface;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Message;
 import android.util.Base64;
 import android.view.Gravity;
 import android.view.View;
-import android.view.WindowInsets;
 import android.webkit.HttpAuthHandler;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
@@ -35,7 +33,6 @@ public final class Main extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         root = new FrameLayout(this);
-        root.setOnApplyWindowInsetsListener((view, insets) -> pad(insets));
         status = new TextView(this);
         status.setGravity(Gravity.CENTER);
         status.setTypeface(Typeface.MONOSPACE);
@@ -46,18 +43,6 @@ public final class Main extends Activity {
         Agent.listener = this::render;
         startForegroundService(new Intent(this, Agent.class));
         render();
-    }
-
-    private WindowInsets pad(WindowInsets insets) {
-        if (Build.VERSION.SDK_INT >= 30) {
-            android.graphics.Insets edge = insets.getInsets(WindowInsets.Type.systemBars()
-                    | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
-            root.setPadding(edge.left, edge.top, edge.right, edge.bottom);
-        } else {
-            root.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
-                    insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
-        }
-        return insets.consumeSystemWindowInsets();
     }
 
     private void render() {
