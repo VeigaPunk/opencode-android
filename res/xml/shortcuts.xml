@@ -1,0 +1,8 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:icon="@drawable/status" android:shortcutId="options" android:shortcutShortLabel="@string/options">
+        <intent
+            android:action="android.intent.action.APPLICATION_PREFERENCES"
+            android:targetClass="dev.veigapunk.opencode.Options"
+            android:targetPackage="dev.veigapunk.opencode" />
+    </shortcut>
+</shortcuts>

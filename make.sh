@@ -4,7 +4,7 @@
 # Usage: make.sh [arm64|x64]
 # Env: ANDROID_HOME, KEYSTORE, KEYSTORE_PASSWORD_FILE
 set -eu
-OPENCODE=1.19.6 BUN=1.4.4 GIT=2.98.0 RIPGREP=15.1.0 NDK=29.0.14206865 REVISION=0
+OPENCODE=1.19.6 BUN=1.4.4 GIT=2.98.0 RIPGREP=15.1.0 NDK=29.0.14206865 REVISION=1
 here=$(cd "$(dirname "$0")" && pwd)
 arch=${1:-arm64}
 case $arch in
@@ -49,6 +49,6 @@ sh "$here/agent/git.sh" "$src/git" "${triple}28" "$llvm" "$bins/git"
   bun run script/build-android.ts "$arch" "$bins/opencode"
 )
 
-# 1.19.6 revision 0 becomes version code 1190600.
+# 1.19.6 revision 1 becomes version code 1190601.
 code=$(echo "$OPENCODE" | awk -F. -v r="$REVISION" '{ printf "%d%02d%02d%02d", $1, $2, $3, r }')
 VERSION_NAME=$OPENCODE VERSION_CODE=$code sh "$here/build.sh" "$abi" "$bins" "$here/build/opencode-$OPENCODE-$abi.apk"

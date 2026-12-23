@@ -1,0 +1,55 @@
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">
+    <PreferenceCategory android:title="Appearance">
+        <ListPreference
+            android:defaultValue="dark"
+            android:entries="@array/theme_names"
+            android:entryValues="@array/theme_values"
+            android:key="theme"
+            android:summary="%s"
+            android:title="Theme" />
+        <ListPreference
+            android:defaultValue="code"
+            android:entries="@array/font_names"
+            android:entryValues="@array/font_values"
+            android:key="font"
+            android:summary="%s"
+            android:title="Font" />
+        <ListPreference
+            android:defaultValue="100"
+            android:entries="@array/zoom_names"
+            android:entryValues="@array/zoom_values"
+            android:key="zoom"
+            android:summary="%s"
+            android:title="Text size" />
+        <SwitchPreference
+            android:defaultValue="true"
+            android:key="knob"
+            android:summary="A button over OpenCode that opens this screen. Drag it anywhere. The notification opens this screen too."
+            android:title="Settings button" />
+        <SwitchPreference
+            android:defaultValue="false"
+            android:key="screen"
+            android:summary="While OpenCode is open"
+            android:title="Keep the screen on" />
+    </PreferenceCategory>
+    <PreferenceCategory android:title="Agent">
+        <EditTextPreference
+            android:dialogMessage="One NAME=value on each line. Used the next time the agent starts."
+            android:key="env"
+            android:title="Environment variables" />
+        <Preference android:key="storage" android:title="Shared storage" />
+        <Preference
+            android:key="restart"
+            android:summary="Sessions that are working stop"
+            android:title="Restart the agent" />
+        <Preference android:key="stop" android:title="Stop the agent" />
+    </PreferenceCategory>
+    <PreferenceCategory android:title="About">
+        <Preference android:key="about" android:summary="Source and licences">
+            <intent android:action="android.intent.action.VIEW" android:data="https://github.com/VeigaPunk/opencode-android" />
+        </Preference>
+        <Preference
+            android:selectable="false"
+            android:summary="Providers, models, themes and keyboard shortcuts are in OpenCode's own settings." />
+    </PreferenceCategory>
+</PreferenceScreen>

@@ -1,12 +1,29 @@
 <resources>
-    <color name="background">#F8F8F8</color>
-    <color name="text">#6F6F6F</color>
-    <bool name="light">true</bool>
-    <style name="App" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">@color/background</item>
-        <item name="android:statusBarColor">@color/background</item>
-        <item name="android:navigationBarColor">@color/background</item>
-        <item name="android:windowLightStatusBar">@bool/light</item>
-        <item name="android:windowLightNavigationBar">@bool/light</item>
+    <!-- The backgrounds of OpenCode's dark and light themes. -->
+    <color name="dark">#161616</color>
+    <color name="light">#FAFAFA</color>
+
+    <style name="App" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/dark</item>
+        <item name="android:statusBarColor">@color/dark</item>
+        <item name="android:navigationBarColor">@color/dark</item>
+    </style>
+
+    <style name="Options" parent="android:Theme.Material">
+        <item name="android:colorPrimary">@color/dark</item>
+        <item name="android:colorPrimaryDark">@color/dark</item>
+        <item name="android:colorAccent">#FAB283</item>
+        <item name="android:windowBackground">@color/dark</item>
+        <item name="android:navigationBarColor">@color/dark</item>
+    </style>
+
+    <style name="Options.Light" parent="android:Theme.Material.Light">
+        <item name="android:colorPrimary">@color/light</item>
+        <item name="android:colorPrimaryDark">@color/light</item>
+        <item name="android:colorAccent">#B5622B</item>
+        <item name="android:windowBackground">@color/light</item>
+        <item name="android:navigationBarColor">@color/light</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
     </style>
 </resources>

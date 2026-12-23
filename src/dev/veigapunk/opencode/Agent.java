@@ -30,12 +30,13 @@ import java.security.SecureRandom;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** Runs `opencode serve` as a child process and keeps it alive while the app is in the background. */
 public final class Agent extends Service {
-    static final String STOP = "stop";
+    static final String STOP = "stop", RESTART = "restart";
     static final String USER = "opencode";
     private static final String READY = "opencode server listening on ";
     private static final int PORT = 14096;
@@ -52,6 +53,7 @@ public final class Agent extends Service {
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private Process process;
+    private boolean restarting;
 
     @Override
     public int onStartCommand(Intent intent, int flags, int id) {
@@ -61,7 +63,28 @@ public final class Agent extends Service {
             return START_NOT_STICKY;
         }
         startForeground(1, notification());
-        if (process == null) launch();
+        if (restarting) return START_NOT_STICKY;
+        if (process == null) {
+            launch();
+        } else if (intent != null && RESTART.equals(intent.getAction())) {
+            // The old server must let go of the port first: the port is part of what the saved settings belong to.
+            Process old = process;
+            process = null;
+            restarting = true;
+            update(null, null);
+            old.destroy();
+            new Thread(() -> {
+                try {
+                    if (!old.waitFor(5, TimeUnit.SECONDS)) old.destroyForcibly().waitFor();
+                } catch (InterruptedException ignored) {
+                    // Start anyway.
+                }
+                main.post(() -> {
+                    if (restarting) launch();
+                    restarting = false;
+                });
+            }, "restart").start();
+        }
         return START_NOT_STICKY;
     }
 
@@ -113,6 +136,10 @@ public final class Agent extends Service {
         ProcessBuilder builder = new ProcessBuilder(
                 bin + "/opencode", "serve", "--hostname", "127.0.0.1", "--port", String.valueOf(port()));
         Map<String, String> env = builder.environment();
+        for (String line : Options.of(this).getString(Options.ENV, "").split("\n")) {
+            int equals = line.indexOf('=');
+            if (equals > 0) env.put(line.substring(0, equals).trim(), line.substring(equals + 1).trim());
+        }
         env.put("HOME", home.getPath());
         env.put("TMPDIR", tmp.getPath());
         env.put("PATH", bin + ":" + env.get("PATH"));
@@ -228,11 +255,13 @@ public final class Agent extends Service {
         int flags = PendingIntent.FLAG_IMMUTABLE;
         PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, Main.class), flags);
         PendingIntent stop = PendingIntent.getService(this, 0, new Intent(this, Agent.class).setAction(STOP), flags);
+        PendingIntent options = PendingIntent.getActivity(this, 0, new Intent(this, Options.class), flags);
         return new Notification.Builder(this, "agent")
                 .setSmallIcon(R.drawable.status)
                 .setContentTitle("OpenCode is running")
                 .setContentIntent(open)
                 .setOngoing(true)
+                .addAction(new Notification.Action.Builder(null, "Settings", options).build())
                 .addAction(new Notification.Action.Builder(null, "Stop", stop).build())
                 .build();
     }
@@ -241,6 +270,7 @@ public final class Agent extends Service {
     public void onDestroy() {
         Process running = process;
         process = null;
+        restarting = false;
         if (running != null) running.destroy();
         if (error == null) update(null, "OpenCode is stopped.");
     }
