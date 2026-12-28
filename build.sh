@@ -2,6 +2,7 @@
 # Packs the APK with nothing but the Android SDK tools: aapt2, javac, d8, zipalign, apksigner.
 # Usage: build.sh <abi> <dir with opencode, git and rg> <out.apk>
 # Env: ANDROID_HOME, KEYSTORE, KEYSTORE_PASSWORD_FILE, VERSION_NAME, VERSION_CODE
+#      DEBUGGABLE=1 makes a build for testing, whose page can be inspected from a computer. Never publish one.
 set -eu
 abi=$1 bins=$2 out=$3
 cd "$(dirname "$0")"
@@ -13,6 +14,7 @@ mkdir -p "$work/lib/$abi" "$work/classes"
 "$tools/aapt2" compile --dir res -o "$work/res.zip"
 "$tools/aapt2" link -o "$work/base.apk" -I "$platform" --manifest AndroidManifest.xml -A assets \
   --min-sdk-version 28 --target-sdk-version 28 --version-name "$VERSION_NAME" --version-code "$VERSION_CODE" \
+  ${DEBUGGABLE:+--debug-mode} \
   --java "$work/gen" "$work/res.zip"
 javac -nowarn -Xlint:-options --release 11 -classpath "$platform" -d "$work/classes" \
   $(find src "$work/gen" -name '*.java')

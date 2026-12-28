@@ -43,6 +43,8 @@ public final class Agent extends Service {
 
     /** Set on the main thread. At most one of these is non-null; both are null while starting. */
     static String url, error;
+    /** What the agent last printed, when that explains the error. */
+    static String log;
     static String password;
     /** The project a new install opens on; null once the user has been here before. */
     static String firstProject;
@@ -52,11 +54,16 @@ public final class Agent extends Service {
             "\"type\":\"session\\.status\",\"properties\":\\{\"sessionID\":\"([^\"]+)\",\"status\":\\{\"type\":\"(\\w+)\"");
 
     private final Handler main = new Handler(Looper.getMainLooper());
+    /** How many sessions are working. Set on the main thread, like the rest. */
+    static int working;
+    private static Agent service;
+
     private Process process;
     private boolean restarting;
 
     @Override
     public int onStartCommand(Intent intent, int flags, int id) {
+        service = this;
         if (intent != null && STOP.equals(intent.getAction())) {
             stopForeground(true);
             stopSelf();
@@ -71,7 +78,7 @@ public final class Agent extends Service {
             Process old = process;
             process = null;
             restarting = true;
-            update(null, null);
+            update(null, null, null);
             old.destroy();
             new Thread(() -> {
                 try {
@@ -89,11 +96,12 @@ public final class Agent extends Service {
     }
 
     private void launch() {
-        update(null, null);
+        working = 0;
+        update(null, null, null);
         try {
             process = start();
         } catch (Exception e) {
-            update(null, e.toString());
+            update(null, "OpenCode could not start", e.toString());
             stopForeground(true);
             stopSelf();
             return;
@@ -193,7 +201,7 @@ public final class Agent extends Service {
                 if (line.startsWith(READY)) {
                     String ready = line.substring(READY.length()).trim();
                     main.post(() -> {
-                        if (process == running) update(ready, null);
+                        if (process == running) update(ready, null, null);
                     });
                     new Thread(() -> follow(running, ready), "events").start();
                 }
@@ -201,9 +209,16 @@ public final class Agent extends Service {
         } catch (IOException ignored) {
             // The stream closes when the process is destroyed.
         }
+        int code = -1;
+        try {
+            code = running.waitFor();
+        } catch (InterruptedException ignored) {
+            // The code is only there to be shown.
+        }
+        String said = (tail + "\nExit code " + code).trim();
         main.post(() -> {
             if (process != running) return;
-            update(null, "OpenCode stopped.\n\n" + tail.toString().trim());
+            update(null, "OpenCode stopped", said);
             stopForeground(true);
             stopSelf();
         });
@@ -225,14 +240,22 @@ public final class Agent extends Service {
                         if (!status.find()) continue;
                         if (status.group(2).equals("idle")) busy.remove(status.group(1));
                         else busy.add(status.group(1));
-                        if (busy.isEmpty()) awake.release();
+                        // A moment more after the last session ends, so the page can still say that it has.
+                        if (busy.isEmpty()) awake.acquire(10_000);
                         else awake.acquire();
+                        int count = busy.size();
+                        main.post(() -> {
+                            if (process == running) work(count);
+                        });
                     }
                 }
             } catch (IOException lost) {
                 // The server closed the stream, or it is shutting down.
             }
             awake.release();
+            main.post(() -> {
+                if (process == running) work(0);
+            });
             SystemClock.sleep(1000);
         }
     }
@@ -241,9 +264,25 @@ public final class Agent extends Service {
         return Base64.encodeToString((USER + ":" + password).getBytes(), Base64.NO_WRAP);
     }
 
-    private static void update(String newUrl, String newError) {
+    /** The notification says whether sessions are working, and the page stays awake for them. */
+    private void work(int count) {
+        if (working == count) return;
+        working = count;
+        getSystemService(NotificationManager.class).notify(1, notification());
+        if (listener != null) listener.run();
+    }
+
+    /** Shows the notification again. The phone drops it if it was posted before the user allowed notifications. */
+    static void remind() {
+        if (service != null && service.process != null) {
+            service.getSystemService(NotificationManager.class).notify(1, service.notification());
+        }
+    }
+
+    private static void update(String newUrl, String newError, String newLog) {
         url = newUrl;
         error = newError;
+        log = newLog;
         if (listener != null) listener.run();
     }
 
@@ -258,8 +297,10 @@ public final class Agent extends Service {
         PendingIntent options = PendingIntent.getActivity(this, 0, new Intent(this, Options.class), flags);
         return new Notification.Builder(this, "agent")
                 .setSmallIcon(R.drawable.status)
-                .setContentTitle("OpenCode is running")
+                .setContentTitle(working == 0 ? "OpenCode is running" : "OpenCode is working")
+                .setContentText(working == 0 ? null : working == 1 ? "1 session" : working + " sessions")
                 .setContentIntent(open)
+                .setOnlyAlertOnce(true)
                 .setOngoing(true)
                 .addAction(new Notification.Action.Builder(null, "Settings", options).build())
                 .addAction(new Notification.Action.Builder(null, "Stop", stop).build())
@@ -268,11 +309,13 @@ public final class Agent extends Service {
 
     @Override
     public void onDestroy() {
-        Process running = process;
+        Process child = process;
         process = null;
         restarting = false;
-        if (running != null) running.destroy();
-        if (error == null) update(null, "OpenCode is stopped.");
+        working = 0;
+        service = null;
+        if (child != null) child.destroy();
+        if (error == null) update(null, "OpenCode is stopped", null);
     }
 
     @Override
