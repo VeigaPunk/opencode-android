@@ -38,6 +38,8 @@
             android:key="env"
             android:title="Environment variables" />
         <Preference android:key="storage" android:title="Shared storage" />
+        <Preference android:key="alerts" android:title="Notifications" />
+        <Preference android:key="battery" android:title="Battery" />
         <Preference
             android:key="restart"
             android:summary="Sessions that are working stop"

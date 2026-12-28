@@ -14,6 +14,16 @@ This is an unofficial build. It is not made or endorsed by the OpenCode team.
 
 It opens in dark mode, with JetBrains Mono for code and the terminal. The gear button at the top right opens the app's [settings](#settings).
 
+## On a phone
+
+OpenCode's interface is made for a browser on a computer. The app fills in what a phone does differently:
+
+- **Notifications.** When a session has finished, asks a question or needs a permission while OpenCode is not on screen, the phone tells you. Tap the notification to open that session. OpenCode's own settings choose which of these you get.
+- **Work goes on in the background.** A session keeps working, and the interface keeps up with it, while you use other apps or the screen is off. The notification of the agent says how many sessions are working.
+- **Saving files.** Export a session or download an attachment, and Android asks where to save it.
+- **Back.** It closes an open dialog or menu first, then goes back a page, then leaves the app with the agent still running.
+- **When something goes wrong.** If the agent cannot start, or stops, the app shows what it said last, with buttons to start it again and to copy the log.
+
 Needs a 64-bit ARM phone with Android 9 or newer and about 300 MB of space. Play Protect may warn that the app was built for an older version of Android; [this is why](#why-it-targets-an-older-android).
 
 ## What is inside
@@ -47,6 +57,8 @@ The gear button opens them. So do the Settings action on the notification and a 
 | Keep the screen on | While OpenCode is open |
 | Environment variables | One `NAME=value` per line, given to the agent when it starts. For keys, proxies and OpenCode's own switches. |
 | Shared storage | Lets the agent work in `/sdcard` |
+| Notifications | Opens the phone's notification settings for the app |
+| Battery | Asks the phone to let the agent work in the background without limits |
 | Restart or stop the agent | |
 
 Theme and font are written into OpenCode's own settings when you change them here. You can still fine-tune them there, where the other themes are too. The app hands them over in a small script, [`prelude.js`](assets/web/prelude.js), that it adds to the top of OpenCode's page as the page loads. Providers, models and keyboard shortcuts are in OpenCode's settings only.
@@ -58,6 +70,8 @@ Theme and font are written into OpenCode's own settings when you change them her
 - To let the agent work in shared storage (`/sdcard`), turn on Shared storage in the settings.
 - Environment variables are saved unencrypted in the app's private storage, like OpenCode's own keys.
 - The agent keeps running while you use other apps, and a notification shows that it is on. It keeps the processor awake only while a session is working. Press Stop in the notification to end it.
+- Some phones stop apps that work for long with the screen off. If long sessions stall, use Battery in the settings.
+- Notifications about sessions come from OpenCode's interface. If you swipe the app away from the recent apps, the agent keeps working but only its own notification is left.
 - The local server listens only on the phone itself and needs a password that changes on every start, so other apps cannot use it.
 - OpenCode normally downloads its plugin toolkit from npm on first start, about 55 MB. This app skips that. If you write your own TypeScript plugins, delete `~/.config/opencode/package-lock.json` in the terminal panel and restart to get it.
 - git saves HTTPS passwords unencrypted in the app's private storage.
@@ -75,6 +89,8 @@ export ANDROID_HOME=… KEYSTORE=release.p12 KEYSTORE_PASSWORD_FILE=password
 ./make.sh          # arm64 phones
 ./make.sh x64      # emulators
 ```
+
+Add `DEBUGGABLE=1` for a test build whose page can be inspected from a computer, at `chrome://inspect`. Do not give such a build to anyone.
 
 ## Licences
 

@@ -2,6 +2,8 @@ package dev.veigapunk.opencode;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.NotificationManager;
+import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -11,9 +13,11 @@ import android.content.res.Configuration;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.PowerManager;
 import android.preference.EditTextPreference;
 import android.preference.Preference;
 import android.preference.PreferenceFragment;
+import android.provider.Settings;
 import android.text.InputType;
 import android.widget.Toast;
 
@@ -32,8 +36,13 @@ public final class Options extends Activity {
         return night == Configuration.UI_MODE_NIGHT_YES;
     }
 
+    private static Typeface font;
+
     static Typeface font(Context context) {
-        return Typeface.createFromAsset(context.getAssets(), "font/JetBrainsMonoNLNerdFontMono-Regular.ttf");
+        if (font == null) {
+            font = Typeface.createFromAsset(context.getAssets(), "font/JetBrainsMonoNLNerdFontMono-Regular.ttf");
+        }
+        return font;
     }
 
     @Override
@@ -64,13 +73,24 @@ public final class Options extends Activity {
             env.getEditText().setTypeface(font(app));
             env.getEditText().setHorizontallyScrolling(true);
 
+            Uri self = Uri.fromParts("package", app.getPackageName(), null);
             findPreference("storage").setOnPreferenceClickListener(row -> {
                 if (granted()) {
-                    startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                            Uri.fromParts("package", app.getPackageName(), null)));
+                    show(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, self));
                 } else {
                     requestPermissions(new String[] {Manifest.permission.WRITE_EXTERNAL_STORAGE}, 1);
                 }
+                return true;
+            });
+            findPreference("alerts").setOnPreferenceClickListener(row -> {
+                show(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, app.getPackageName()));
+                return true;
+            });
+            findPreference("battery").setOnPreferenceClickListener(row -> {
+                show(unrestricted()
+                        ? new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                        : new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, self));
                 return true;
             });
             findPreference("restart").setOnPreferenceClickListener(row -> {
@@ -91,9 +111,23 @@ public final class Options extends Activity {
             }
         }
 
+        /** These screens belong to the phone, and not every phone has every one. */
+        private void show(Intent screen) {
+            try {
+                startActivity(screen);
+            } catch (ActivityNotFoundException missing) {
+                Toast.makeText(getActivity(), "This phone has no such setting", Toast.LENGTH_SHORT).show();
+            }
+        }
+
         private boolean granted() {
             return getActivity().checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
                     == PackageManager.PERMISSION_GRANTED;
+        }
+
+        private boolean unrestricted() {
+            Activity app = getActivity();
+            return app.getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(app.getPackageName());
         }
 
         @Override
@@ -128,6 +162,13 @@ public final class Options extends Activity {
             findPreference("storage").setSummary(granted()
                     ? "The agent can work in /sdcard"
                     : "Let the agent work in /sdcard, outside the app's own storage");
+            findPreference("alerts").setSummary(
+                    getActivity().getSystemService(NotificationManager.class).areNotificationsEnabled()
+                            ? "When a session has finished or is waiting for you, and OpenCode is not on screen"
+                            : "Turned off for this app in the phone's settings");
+            findPreference("battery").setSummary(unrestricted()
+                    ? "The phone lets the agent work in the background without limits"
+                    : "Some phones stop apps that work for long with the screen off. Tap to let the agent run without limits.");
         }
     }
 }

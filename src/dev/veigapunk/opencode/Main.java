@@ -1,21 +1,34 @@
 package dev.veigapunk.opencode;
 
 import android.app.Activity;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
+import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Message;
+import android.service.notification.StatusBarNotification;
 import android.util.Base64;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
+import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.webkit.HttpAuthHandler;
 import android.webkit.JavascriptInterface;
@@ -28,43 +41,59 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.SequenceInputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** The one screen: OpenCode's own web interface, served by the agent on this phone. */
 public final class Main extends Activity implements SharedPreferences.OnSharedPreferenceChangeListener {
     private static final Pattern RGB = Pattern.compile("rgba?\\((\\d+), (\\d+), (\\d+)");
+    private static final String ROUTE = "route", ALERT = "alert", ALERTS = "alerts";
+    private static final int PICK = 1, SAVE = 2;
+    /** The agent's own notification is 1. */
+    private static final AtomicInteger alerts = new AtomicInteger(1);
 
     private SharedPreferences options;
     private FrameLayout root;
-    private TextView status, knob;
+    private LinearLayout start;
+    private ImageView mark;
+    private ProgressBar progress;
+    private ScrollView scroll;
+    private TextView headline, log, again, copy, knob;
     private boolean dark;
-    private WebView web;
-    private String loaded;
+    /** Read by the page's thread. */
+    private volatile boolean visible, focused;
+    private Page web;
+    private final AtomicInteger backs = new AtomicInteger();
+    private String loaded, route;
     private ValueCallback<Uri[]> picker;
+    private byte[] download;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         options = Options.of(this);
+        if (state != null) route = state.getString(ROUTE);
         root = new FrameLayout(this);
-        status = new TextView(this);
-        status.setGravity(Gravity.CENTER);
-        status.setTypeface(Options.font(this));
-        status.setPadding(48, 48, 48, 48);
-        root.addView(status);
+        root.addView(start = start());
         root.addView(knob = knob());
         setContentView(root);
         dark = Options.dark(this);
@@ -72,20 +101,134 @@ public final class Main extends Activity implements SharedPreferences.OnSharedPr
         apply();
         options.registerOnSharedPreferenceChangeListener(this);
         Agent.listener = this::render;
-        startForegroundService(new Intent(this, Agent.class));
+        launch();
         render();
     }
 
+    private void launch() {
+        startForegroundService(new Intent(this, Agent.class));
+    }
+
+    private int dp(float value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    /** What shows while there is no page: the mark, what the agent is doing, and its last words if it stopped. */
+    private LinearLayout start() {
+        LinearLayout view = new LinearLayout(this);
+        view.setOrientation(LinearLayout.VERTICAL);
+        view.setGravity(Gravity.CENTER);
+        view.setPadding(dp(24), dp(32), dp(24), dp(24));
+
+        mark = new ImageView(this);
+        mark.setImageResource(R.drawable.logo);
+        view.addView(mark, new LinearLayout.LayoutParams(dp(40), dp(50)));
+
+        headline = new TextView(this);
+        headline.setTypeface(Options.font(this));
+        headline.setTextSize(15);
+        headline.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams below = new LinearLayout.LayoutParams(-2, -2);
+        below.topMargin = dp(24);
+        view.addView(headline, below);
+
+        progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        progress.setIndeterminate(true);
+        below = new LinearLayout.LayoutParams(dp(120), -2);
+        below.topMargin = dp(12);
+        view.addView(progress, below);
+
+        // The buttons come before the log, so that a long log takes the room that is left and scrolls in it.
+        LinearLayout buttons = new LinearLayout(this);
+        buttons.setGravity(Gravity.CENTER);
+        again = button("Start again");
+        again.setOnClickListener(button -> launch());
+        copy = button("Copy log");
+        copy.setOnClickListener(button -> {
+            getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("OpenCode log", log.getText()));
+            // Android 13 and newer show their own note that something was copied.
+            if (Build.VERSION.SDK_INT < 33) Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show();
+        });
+        buttons.addView(again);
+        LinearLayout.LayoutParams beside = new LinearLayout.LayoutParams(-2, -2);
+        beside.leftMargin = dp(10);
+        buttons.addView(copy, beside);
+        below = new LinearLayout.LayoutParams(-2, -2);
+        below.topMargin = dp(20);
+        view.addView(buttons, below);
+
+        log = new TextView(this);
+        log.setTypeface(Options.font(this));
+        log.setTextSize(11);
+        log.setLineSpacing(0, 1.25f);
+        log.setTextIsSelectable(true);
+        log.setPadding(dp(14), dp(12), dp(14), dp(12));
+        scroll = new ScrollView(this);
+        scroll.setClipToOutline(true);
+        scroll.addView(log);
+        below = new LinearLayout.LayoutParams(-1, -2);
+        below.topMargin = dp(24);
+        view.addView(scroll, below);
+        return view;
+    }
+
+    private TextView button(String label) {
+        TextView view = new TextView(this);
+        view.setText(label);
+        view.setTypeface(Options.font(this));
+        view.setTextSize(13);
+        view.setGravity(Gravity.CENTER);
+        view.setMinHeight(dp(44));
+        view.setPadding(dp(18), 0, dp(18), 0);
+        view.setFocusable(true);
+        return view;
+    }
+
     private void render() {
-        boolean ready = Agent.url != null;
-        status.setVisibility(ready ? View.GONE : View.VISIBLE);
-        status.setText(Agent.error == null ? "Starting OpenCode…" : Agent.error + "\n\nTap to start again");
-        status.setOnClickListener(Agent.error == null ? null
-                : view -> startForegroundService(new Intent(this, Agent.class)));
+        boolean ready = Agent.url != null, failed = Agent.error != null, detail = failed && Agent.log != null;
+        start.setVisibility(ready ? View.GONE : View.VISIBLE);
+        headline.setText(failed ? Agent.error : "Starting OpenCode");
+        progress.setVisibility(failed ? View.GONE : View.VISIBLE);
+        scroll.setVisibility(detail ? View.VISIBLE : View.GONE);
+        log.setText(detail ? Agent.log : "");
+        if (detail) scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
+        again.setVisibility(failed ? View.VISIBLE : View.GONE);
+        copy.setVisibility(detail ? View.VISIBLE : View.GONE);
         if (!ready) {
             close();
         } else if (web == null || !Agent.url.equals(loaded)) {
             open();
+        }
+        // While sessions work, and a moment after, the page keeps up with them behind other apps too.
+        root.removeCallbacks(rest);
+        if (web != null && Agent.working > 0) web.awake(true);
+        else root.postDelayed(rest, 15_000);
+    }
+
+    private final Runnable rest = () -> {
+        if (web != null && Agent.working == 0) web.awake(false);
+    };
+
+    /**
+     * Android freezes a page that is not on screen. This one can stay awake, so that it sees a session finish
+     * or ask for something, and can say so in a notification.
+     */
+    private static final class Page extends WebView {
+        private boolean awake;
+
+        Page(Context context) {
+            super(context);
+        }
+
+        void awake(boolean on) {
+            if (awake == on) return;
+            awake = on;
+            super.onWindowVisibilityChanged(on ? VISIBLE : getWindowVisibility());
+        }
+
+        @Override
+        protected void onWindowVisibilityChanged(int visibility) {
+            super.onWindowVisibilityChanged(awake ? VISIBLE : visibility);
         }
     }
 
@@ -97,8 +240,10 @@ public final class Main extends Activity implements SharedPreferences.OnSharedPr
         view.setTextSize(16);
         view.setGravity(Gravity.CENTER);
         view.setContentDescription("Settings");
-        float density = getResources().getDisplayMetrics().density;
-        int size = Math.round(36 * density), edge = Math.round(6 * density);
+        // For a keyboard, a switch or a screen reader, which do not go through the touches below.
+        view.setFocusable(true);
+        view.setOnClickListener(button -> startActivity(new Intent(this, Options.class)));
+        int size = dp(36), edge = dp(6);
         view.setLayoutParams(new FrameLayout.LayoutParams(size, size));
         int slop = ViewConfiguration.get(this).getScaledTouchSlop();
         float[] start = new float[2];
@@ -111,22 +256,29 @@ public final class Main extends Activity implements SharedPreferences.OnSharedPr
                     start[0] = x - button.getX();
                     start[1] = y - button.getY();
                     dragging[0] = false;
+                    button.getBackground().setHotspot(event.getX(), event.getY());
+                    button.setPressed(true);
                     break;
                 case MotionEvent.ACTION_MOVE:
                     float left = edge + Math.max(0, Math.min(width, x - start[0] - edge));
                     float top = edge + Math.max(0, Math.min(height, y - start[1] - edge));
                     if (!dragging[0] && Math.hypot(left - button.getX(), top - button.getY()) < slop) break;
                     dragging[0] = true;
+                    button.setPressed(false);
                     button.setX(left);
                     button.setY(top);
                     break;
                 case MotionEvent.ACTION_UP:
+                    button.setPressed(false);
                     if (!dragging[0]) {
-                        startActivity(new Intent(this, Options.class));
+                        button.performClick();
                     } else if (width > 0 && height > 0) {
                         options.edit().putFloat("knobX", (button.getX() - edge) / width)
                                 .putFloat("knobY", (button.getY() - edge) / height).apply();
                     }
+                    break;
+                case MotionEvent.ACTION_CANCEL:
+                    button.setPressed(false);
                     break;
             }
             return true;
@@ -139,22 +291,36 @@ public final class Main extends Activity implements SharedPreferences.OnSharedPr
         return view;
     }
 
+    private static Drawable shape(int color, int ripple, float radius) {
+        GradientDrawable fill = new GradientDrawable();
+        if (radius < 0) fill.setShape(GradientDrawable.OVAL);
+        else fill.setCornerRadius(radius);
+        fill.setColor(color);
+        return ripple == 0 ? fill : new RippleDrawable(ColorStateList.valueOf(ripple), fill, null);
+    }
+
     /** Colours everything outside the page like the page's own background. */
     private void paint(int background) {
         boolean light = Color.luminance(background) > 0.5;
-        int text = light ? 0xFF6F6F6F : 0xFFA0A0A0;
+        int ink = light ? 0xFF202020 : 0xFFEDEDED, muted = light ? 0xFF6F6F6F : 0xFFA0A0A0;
+        int tint = light ? 0x14000000 : 0x1FFFFFFF, ripple = light ? 0x22000000 : 0x33FFFFFF;
         getWindow().setStatusBarColor(background);
         getWindow().setNavigationBarColor(background);
         getWindow().getDecorView().setSystemUiVisibility(light
                 ? View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : 0);
         root.setBackgroundColor(background);
         if (web != null) web.setBackgroundColor(background);
-        status.setTextColor(text);
-        knob.setTextColor(text);
-        GradientDrawable circle = new GradientDrawable();
-        circle.setShape(GradientDrawable.OVAL);
-        circle.setColor(light ? 0x14000000 : 0x1FFFFFFF);
-        knob.setBackground(circle);
+        mark.setImageTintList(ColorStateList.valueOf(ink));
+        headline.setTextColor(muted);
+        progress.setIndeterminateTintList(ColorStateList.valueOf(muted));
+        log.setTextColor(muted);
+        scroll.setBackground(shape(light ? 0x0A000000 : 0x0FFFFFFF, 0, dp(10)));
+        again.setTextColor(background);
+        again.setBackground(shape(ink, light ? 0x33FFFFFF : 0x22000000, dp(22)));
+        copy.setTextColor(ink);
+        copy.setBackground(shape(tint, ripple, dp(22)));
+        knob.setTextColor(muted);
+        knob.setBackground(shape(tint, ripple, -1));
     }
 
     /** The settings that need no reload. */
@@ -187,23 +353,27 @@ public final class Main extends Activity implements SharedPreferences.OnSharedPr
     /** OpenCode's page, with one script added that runs before everything else in it. */
     private WebResourceResponse page(String url) throws IOException {
         HttpURLConnection server = (HttpURLConnection) new URL(url).openConnection();
-        server.setRequestProperty("Authorization", "Basic " + Agent.token());
-        server.setRequestProperty("Accept", "text/html");
-        String type = server.getContentType();
-        if (server.getResponseCode() != 200 || type == null || !type.startsWith("text/html")) return null;
-        String html;
-        try (InputStream body = server.getInputStream()) {
-            html = new String(read(body), StandardCharsets.UTF_8);
+        try {
+            server.setRequestProperty("Authorization", "Basic " + Agent.token());
+            server.setRequestProperty("Accept", "text/html");
+            String type = server.getContentType();
+            if (server.getResponseCode() != 200 || type == null || !type.startsWith("text/html")) return null;
+            String html;
+            try (InputStream body = server.getInputStream()) {
+                html = new String(read(body), StandardCharsets.UTF_8);
+            }
+            int head = html.indexOf("<head>") + 6;
+            if (head < 6) return null;
+            html = html.substring(0, head) + "<script src=\"/android/prelude.js\"></script>" + html.substring(head);
+            // The page's own policy stays in force. It allows scripts from the page's own address.
+            Map<String, String> headers = new HashMap<>();
+            String policy = server.getHeaderField("Content-Security-Policy");
+            if (policy != null) headers.put("Content-Security-Policy", policy);
+            return new WebResourceResponse("text/html", "utf-8", 200, "OK", headers,
+                    new ByteArrayInputStream(html.getBytes(StandardCharsets.UTF_8)));
+        } finally {
+            server.disconnect();
         }
-        int head = html.indexOf("<head>") + 6;
-        if (head < 6) return null;
-        html = html.substring(0, head) + "<script src=\"/android/prelude.js\"></script>" + html.substring(head);
-        // The page's own policy stays in force. It allows scripts from the page's own address.
-        Map<String, String> headers = new HashMap<>();
-        String policy = server.getHeaderField("Content-Security-Policy");
-        if (policy != null) headers.put("Content-Security-Policy", policy);
-        return new WebResourceResponse("text/html", "utf-8", 200, "OK", headers,
-                new ByteArrayInputStream(html.getBytes(StandardCharsets.UTF_8)));
     }
 
     /** That script: the choices from the settings, handed to assets/web/prelude.js. */
@@ -221,6 +391,7 @@ public final class Main extends Activity implements SharedPreferences.OnSharedPr
         return out.toByteArray();
     }
 
+    /** What the page can ask of the app. The page calls these on a thread of its own. */
     private final class Bridge {
         @JavascriptInterface
         public void background(String css) {
@@ -230,13 +401,87 @@ public final class Main extends Activity implements SharedPreferences.OnSharedPr
                     Integer.parseInt(rgb.group(3)));
             runOnUiThread(() -> paint(color));
         }
+
+        /** The page asks before it closes something for Back. False when the app has gone back by itself. */
+        @JavascriptInterface
+        public boolean back(int asked) {
+            return backs.compareAndSet(asked, asked + 1);
+        }
+
+        /** Whether the page is the thing in front of the user. */
+        @JavascriptInterface
+        public boolean visible() {
+            return visible && focused;
+        }
+
+        /** Whether the phone lets this app show notifications at all. */
+        @JavascriptInterface
+        public boolean alerts() {
+            NotificationManager manager = getSystemService(NotificationManager.class);
+            NotificationChannel channel = manager.getNotificationChannel(ALERTS);
+            return manager.areNotificationsEnabled()
+                    && (channel == null || channel.getImportance() != NotificationManager.IMPORTANCE_NONE);
+        }
+
+        /** OpenCode's own notifications, such as a finished session. Returns 0 when there is no need for one. */
+        @JavascriptInterface
+        public int alert(String title, String text) {
+            if (visible && focused) return 0;
+            int id = alerts.incrementAndGet();
+            NotificationManager manager = getSystemService(NotificationManager.class);
+            NotificationChannel channel = new NotificationChannel(ALERTS, "Sessions", NotificationManager.IMPORTANCE_HIGH);
+            channel.setDescription("When a session has finished or is waiting for you");
+            manager.createNotificationChannel(channel);
+            Intent open = new Intent(Main.this, Main.class).putExtra(ALERT, id);
+            Notification.Builder alert = new Notification.Builder(Main.this, ALERTS)
+                    .setSmallIcon(R.drawable.status)
+                    .setContentTitle(title)
+                    .setContentIntent(PendingIntent.getActivity(Main.this, id, open,
+                            PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
+                    .setAutoCancel(true);
+            if (!text.isEmpty()) alert.setContentText(text).setStyle(new Notification.BigTextStyle().bigText(text));
+            manager.notify(id, alert.build());
+            return id;
+        }
+
+        @JavascriptInterface
+        public void dismiss(int id) {
+            if (id > 1) getSystemService(NotificationManager.class).cancel(id);
+        }
+
+        /** A file the page made, such as an exported session. The phone asks where to put it. */
+        @JavascriptInterface
+        public void save(String name, String type, String base64) {
+            byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
+            runOnUiThread(() -> {
+                Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType(type.isEmpty() ? "application/octet-stream" : type)
+                        .putExtra(Intent.EXTRA_TITLE, name);
+                try {
+                    startActivityForResult(create, SAVE);
+                    download = bytes;
+                } catch (ActivityNotFoundException e) {
+                    Toast.makeText(Main.this, "No app on this phone can save files", Toast.LENGTH_LONG).show();
+                }
+            });
+        }
+    }
+
+    /** A notification was tapped: the page knows which session it was about. */
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        int id = intent.getIntExtra(ALERT, 0);
+        if (id > 0 && web != null) web.evaluateJavascript("window.androidAlert && androidAlert(" + id + ")", null);
     }
 
     private void open() {
         close();
         loaded = Agent.url;
-        web = new WebView(this);
+        web = new Page(this);
         web.setBackgroundColor(getColor(dark ? R.color.dark : R.color.light));
+        web.setOverScrollMode(View.OVER_SCROLL_NEVER);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -245,22 +490,50 @@ public final class Main extends Activity implements SharedPreferences.OnSharedPr
         settings.setAllowContentAccess(false);
         // The page has its own dark theme. Without this, the WebView may darken a light page by itself.
         if (Build.VERSION.SDK_INT >= 29) settings.setForceDark(WebSettings.FORCE_DARK_OFF);
+        // Only a build made for testing can be inspected from a computer.
+        if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) WebView.setWebContentsDebuggingEnabled(true);
         web.addJavascriptInterface(new Bridge(), "android");
         web.setWebViewClient(new Pages());
         web.setWebChromeClient(new Windows());
-        root.addView(web, 0);
+        root.addView(web, 0, new ViewGroup.LayoutParams(-1, -1));
+        web.requestFocus();
         apply();
-        String path = Agent.firstProject == null ? "/" : "/" + Base64.encodeToString(Agent.firstProject.getBytes(),
-                Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING) + "/session";
+        // A new install opens on its first project. After a restart, the page comes back where it was.
+        Uri.Builder first = Uri.parse(loaded + (route == null ? "/" : route)).buildUpon();
+        if (Agent.firstProject != null) {
+            first.path("/" + Base64.encodeToString(Agent.firstProject.getBytes(),
+                    Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING) + "/session").clearQuery().fragment(null);
+        }
         Agent.firstProject = null;
-        web.loadUrl(loaded + path + "?auth_token=" + Uri.encode(Agent.token()));
+        route = null;
+        web.loadUrl(first.appendQueryParameter("auth_token", Agent.token()).toString());
+    }
+
+    /** Where the page is, without the address of the server, which can change, and without the password, which does. */
+    private void remember() {
+        String url = web == null ? null : web.getUrl();
+        if (url == null || !url.startsWith(loaded + "/")) return;
+        Uri here = Uri.parse(url);
+        Uri.Builder kept = new Uri.Builder().encodedPath(here.getEncodedPath()).encodedFragment(here.getEncodedFragment());
+        for (String name : here.getQueryParameterNames()) {
+            if (!name.equals("auth_token")) kept.appendQueryParameter(name, here.getQueryParameter(name));
+        }
+        route = kept.toString();
     }
 
     private void close() {
         if (web == null) return;
+        remember();
         root.removeView(web);
         web.destroy();
         web = null;
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        remember();
+        state.putString(ROUTE, route);
     }
 
     private void browse(Uri uri) {
@@ -342,8 +615,13 @@ public final class Main extends Activity implements SharedPreferences.OnSharedPr
                     .addCategory(Intent.CATEGORY_OPENABLE)
                     .setType("*/*")
                     .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
+            // Show only what the page takes, when it says so in a way Android understands.
+            String[] types = params.getAcceptTypes();
+            boolean typed = types != null && types.length > 0;
+            for (int i = 0; typed && i < types.length; i++) typed = types[i].indexOf('/') > 0;
+            if (typed) pick.putExtra(Intent.EXTRA_MIME_TYPES, types);
             try {
-                startActivityForResult(pick, 1);
+                startActivityForResult(pick, PICK);
                 return true;
             } catch (ActivityNotFoundException e) {
                 picker = null;
@@ -354,6 +632,22 @@ public final class Main extends Activity implements SharedPreferences.OnSharedPr
 
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
+        if (request == SAVE) {
+            byte[] bytes = download;
+            download = null;
+            if (bytes == null || result != RESULT_OK || data == null || data.getData() == null) return;
+            new Thread(() -> {
+                boolean saved = true;
+                try (OutputStream out = getContentResolver().openOutputStream(data.getData())) {
+                    out.write(bytes);
+                } catch (IOException | RuntimeException e) {
+                    saved = false;
+                }
+                String note = saved ? "Saved" : "Could not save the file";
+                runOnUiThread(() -> Toast.makeText(this, note, Toast.LENGTH_SHORT).show());
+            }, "save").start();
+            return;
+        }
         if (picker == null) return;
         Uri[] files = null;
         if (result == RESULT_OK && data != null) {
@@ -369,9 +663,54 @@ public final class Main extends Activity implements SharedPreferences.OnSharedPr
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        visible = true;
+        // What the notifications said is on screen now.
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        for (StatusBarNotification shown : manager.getActiveNotifications()) {
+            if (ALERTS.equals(shown.getNotification().getChannelId())) manager.cancel(shown.getId());
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        Agent.remind();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean has) {
+        super.onWindowFocusChanged(has);
+        focused = has;
+    }
+
+    @Override
+    protected void onStop() {
+        visible = false;
+        super.onStop();
+    }
+
+    /** Back closes a dialog or a menu of the page first, as it would in any app, then goes back, then leaves. */
+    @Override
     public void onBackPressed() {
-        if (web != null && web.canGoBack()) web.goBack();
-        else moveTaskToBack(true);
+        if (web == null) {
+            moveTaskToBack(true);
+            return;
+        }
+        // The page and the app may both answer one Back, and only the first of them acts on it.
+        int asked = backs.incrementAndGet();
+        Runnable back = () -> {
+            if (!backs.compareAndSet(asked, asked + 1)) return;
+            if (web != null && web.canGoBack()) web.goBack();
+            else moveTaskToBack(true);
+        };
+        // A page that is too busy to answer must not hold the user here.
+        root.postDelayed(back, 1500);
+        web.evaluateJavascript("!!(window.androidBack && androidBack(" + asked + "))", closed -> {
+            root.removeCallbacks(back);
+            if (!"true".equals(closed)) back.run();
+        });
     }
 
     @Override
