@@ -44,7 +44,10 @@
             android:key="restart"
             android:summary="Sessions that are working stop"
             android:title="Restart the agent" />
-        <Preference android:key="stop" android:title="Stop the agent" />
+        <Preference
+            android:key="stop"
+            android:summary="Sessions that are working stop. The agent stays off until you tap Start again"
+            android:title="Stop the agent" />
     </PreferenceCategory>
     <PreferenceCategory android:title="About">
         <Preference android:key="about" android:summary="Source and licences">

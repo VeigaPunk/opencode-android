@@ -5,9 +5,11 @@
 
   // A choice is written once, so what is changed later in OpenCode's own settings stays.
   function once(key, value, apply) {
-    if (localStorage.getItem(key) === value) return
-    apply()
-    localStorage.setItem(key, value)
+    try {
+      if (localStorage.getItem(key) === value) return
+      apply()
+      localStorage.setItem(key, value)
+    } catch (e) {}
   }
   once("android.theme", app.theme + ":" + app.scheme, function () {
     localStorage.setItem("opencode-color-scheme", app.scheme)
@@ -72,9 +74,52 @@
   // or is waiting for an answer. This is the part of that API which OpenCode uses, on the app's notifications.
   if (!("Notification" in window)) {
     var shown = {}
+    // Where the page is now, without the server's address or its password, so a notification can reopen it
+    // even after the page has reloaded and the onclick closure is gone.
+    function route() {
+      try {
+        var url = new URL(location.href)
+        var params = new URLSearchParams(url.search)
+        params.delete("auth_token")
+        var query = params.toString()
+        return (url.pathname || "/") + (query ? "?" + query : "") + (url.hash || "")
+      } catch (e) {
+        return ""
+      }
+    }
+    var routes = {}
+    function rememberSession() {
+      var found = location.pathname.match(/\/session\/([^/?#]+)/)
+      if (found) routes[found[1]] = route()
+    }
+    rememberSession()
+    var push = history.pushState
+    history.pushState = function () {
+      var result = push.apply(this, arguments)
+      rememberSession()
+      return result
+    }
+    var replace = history.replaceState
+    history.replaceState = function () {
+      var result = replace.apply(this, arguments)
+      rememberSession()
+      return result
+    }
+    window.addEventListener("popstate", rememberSession)
+    function target(options) {
+      var data = (options && options.data) || {}
+      var session = data.sessionID || data.sessionId || data.session_id
+      var tag = String((options && options.tag) || "").match(/ses_[A-Za-z0-9_-]+/)
+      if (!session && tag) session = tag[0]
+      if (session && routes[session]) return routes[session]
+      var prefix = location.pathname.match(/^(.*)\/session(?:\/|$)/)
+      if (session && prefix && /^[A-Za-z0-9_-]+$/.test(session)) return prefix[1] + "/session/" + session
+      // Better no address than the one of another screen: the tap then only opens the app.
+      return session ? "" : route()
+    }
     var Alert = function (title, options) {
       this.onclick = null
-      this.id = android.alert(String(title), String((options && options.body) || ""))
+      this.id = android.alert(String(title), String((options && options.body) || ""), target(options))
       if (this.id) shown[this.id] = this
     }
     Alert.prototype.close = function () {
@@ -91,11 +136,13 @@
       return Promise.resolve(Alert.permission)
     }
     window.Notification = Alert
-    // The app calls this when a notification is tapped.
+    // The app calls this when a notification is tapped. True when the live callback took care of it.
     window.androidAlert = function (id) {
       var alert = shown[id]
       delete shown[id]
-      if (alert && alert.onclick) alert.onclick()
+      if (!alert || !alert.onclick) return false
+      alert.onclick()
+      return true
     }
   }
 

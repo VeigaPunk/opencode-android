@@ -2,7 +2,6 @@ package dev.veigapunk.opencode;
 
 import android.Manifest;
 import android.app.Activity;
-import android.app.NotificationManager;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
@@ -61,9 +60,12 @@ public final class Options extends Activity {
 
     public static final class List extends PreferenceFragment
             implements SharedPreferences.OnSharedPreferenceChangeListener {
+        private boolean storageAsked;
+
         @Override
         public void onCreate(Bundle state) {
             super.onCreate(state);
+            if (state != null) storageAsked = state.getBoolean("storageAsked");
             addPreferencesFromResource(R.xml.options);
             Activity app = getActivity();
 
@@ -75,9 +77,16 @@ public final class Options extends Activity {
 
             Uri self = Uri.fromParts("package", app.getPackageName(), null);
             findPreference("storage").setOnPreferenceClickListener(row -> {
+                Activity host = getActivity();
                 if (granted()) {
                     show(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, self));
+                } else if (storageAsked && host != null
+                        && !host.shouldShowRequestPermissionRationale(Manifest.permission.WRITE_EXTERNAL_STORAGE)) {
+                    Toast.makeText(host, "Storage permission is off. Allow it for this app in system settings.",
+                            Toast.LENGTH_LONG).show();
+                    show(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, self));
                 } else {
+                    storageAsked = true;
                     requestPermissions(new String[] {Manifest.permission.WRITE_EXTERNAL_STORAGE}, 1);
                 }
                 return true;
@@ -99,8 +108,12 @@ public final class Options extends Activity {
                 return true;
             });
             findPreference("stop").setOnPreferenceClickListener(row -> {
-                app.startService(new Intent(app, Agent.class).setAction(Agent.STOP));
-                Toast.makeText(app, "The agent is stopped", Toast.LENGTH_SHORT).show();
+                if (Agent.running()) {
+                    app.startService(new Intent(app, Agent.class).setAction(Agent.STOP));
+                    Toast.makeText(app, "Stopping the agent", Toast.LENGTH_SHORT).show();
+                } else {
+                    Toast.makeText(app, "The agent is not running", Toast.LENGTH_SHORT).show();
+                }
                 return true;
             });
             try {
@@ -144,8 +157,23 @@ public final class Options extends Activity {
         }
 
         @Override
+        public void onSaveInstanceState(Bundle state) {
+            super.onSaveInstanceState(state);
+            state.putBoolean("storageAsked", storageAsked);
+        }
+
+        @Override
         public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+            super.onRequestPermissionsResult(request, permissions, results);
             describe();
+            if (request == 1 && (results.length == 0 || results[0] != PackageManager.PERMISSION_GRANTED)) {
+                boolean again = getActivity() != null
+                        && getActivity().shouldShowRequestPermissionRationale(Manifest.permission.WRITE_EXTERNAL_STORAGE);
+                Toast.makeText(getActivity(), again
+                        ? "Storage permission was denied. Without it the agent cannot write in /sdcard."
+                        : "Storage permission is off. Allow it for this app in system settings to use /sdcard.",
+                        Toast.LENGTH_LONG).show();
+            }
         }
 
         @Override
@@ -157,15 +185,16 @@ public final class Options extends Activity {
         /** The values are not shown, because they are often keys. */
         private void describe() {
             int count = 0;
-            for (String line : of(getActivity()).getString(ENV, "").split("\n")) if (line.indexOf('=') > 0) count++;
+            for (String line : of(getActivity()).getString(ENV, "").split("\n")) {
+                if (Agent.envName(line) != null) count++;
+            }
             findPreference(ENV).setSummary(count == 0 ? "None" : count == 1 ? "1 is set" : count + " are set");
             findPreference("storage").setSummary(granted()
                     ? "The agent can work in /sdcard"
                     : "Let the agent work in /sdcard, outside the app's own storage");
-            findPreference("alerts").setSummary(
-                    getActivity().getSystemService(NotificationManager.class).areNotificationsEnabled()
-                            ? "When a session has finished or is waiting for you, and OpenCode is not on screen"
-                            : "Turned off for this app in the phone's settings");
+            findPreference("alerts").setSummary(Main.alertsEnabled(getActivity())
+                    ? "When a session has finished or is waiting for you, and OpenCode is not on screen"
+                    : "Turned off for this app or its session notifications in the phone's settings");
             findPreference("battery").setSummary(unrestricted()
                     ? "The phone lets the agent work in the background without limits"
                     : "Some phones stop apps that work for long with the screen off. Tap to let the agent run without limits.");
