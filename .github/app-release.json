@@ -1,0 +1,13 @@
+{
+  "tag": "v1.19.6-2",
+  "title": "OpenCode 1.19.6 for Android, build 2",
+  "notes": "OpenCode 1.19.6 running entirely on the phone. 64-bit ARM, Android 9 or newer. It installs over the builds before and keeps your data.\n\n## New in this build\n\n- Tapping a notification opens its session, also after the app was closed or its look changed.\n- **Stop** waits until the agent has really ended, and says so before it stops sessions that are still working.\n- An exported file is no longer lost when Android restarts the app while you choose where to save it.\n- Git commands that open an editor finish instead of hanging.\n- Environment variables can be pasted as `export NAME=value`.\n- The loading screen stays until the first page is there, instead of a blank screen.\n- When shared storage was refused for good, the setting opens the phone's page where you can allow it.\n- The settings button is easier to hit.\n\nDownload the APK under Assets and open it. The start of the app and its buttons were tried on an emulator for an earlier build; this one was built and checked, but not yet run on a physical phone.\n\nSHA-256:\n- `opencode-1.19.6-arm64-v8a.apk`: `3a19d936e63916e5b99143c10df7381cb2fb2f1cd86044f34f3f85b1d7a57ab0`\n",
+  "files": [
+    {
+      "name": "opencode-1.19.6-arm64-v8a.apk",
+      "branch": "main",
+      "path": "opencode-1.19.6-arm64-v8a.apk",
+      "sha256": "3a19d936e63916e5b99143c10df7381cb2fb2f1cd86044f34f3f85b1d7a57ab0"
+    }
+  ]
+}
