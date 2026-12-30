@@ -14,6 +14,7 @@ import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -50,6 +51,9 @@ import android.widget.Toast;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -66,7 +70,8 @@ import java.util.regex.Pattern;
 /** The one screen: OpenCode's own web interface, served by the agent on this phone. */
 public final class Main extends Activity implements SharedPreferences.OnSharedPreferenceChangeListener {
     private static final Pattern RGB = Pattern.compile("rgba?\\((\\d+), (\\d+), (\\d+)");
-    private static final String ROUTE = "route", ALERT = "alert", ALERTS = "alerts";
+    private static final String ROUTE = "route", ALERT = "alert", ALERT_ROUTE = "alertRoute", ALERTS = "alerts";
+    private static final String DOWNLOAD = "download", EXPORT = "export-", TMP = ".tmp";
     private static final int PICK = 1, SAVE = 2;
     /** The agent's own notification is 1. */
     private static final AtomicInteger alerts = new AtomicInteger(1);
@@ -83,15 +88,29 @@ public final class Main extends Activity implements SharedPreferences.OnSharedPr
     private volatile boolean visible, focused;
     private Page web;
     private final AtomicInteger backs = new AtomicInteger();
-    private String loaded, route;
+    private String loaded, route, alertRoute, download;
+    private int pendingAlert;
+    private boolean pageReady, pageShown;
     private ValueCallback<Uri[]> picker;
-    private byte[] download;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         options = Options.of(this);
-        if (state != null) route = state.getString(ROUTE);
+        if (state != null) {
+            route = state.getString(ROUTE);
+            pendingAlert = state.getInt(ALERT, 0);
+            alertRoute = state.getString(ALERT_ROUTE);
+            download = state.getString(DOWNLOAD);
+        }
+        Intent intent = getIntent();
+        if (intent != null && intent.getIntExtra(ALERT, 0) > 0) {
+            pendingAlert = intent.getIntExtra(ALERT, 0);
+            alertRoute = intent.getStringExtra(ALERT_ROUTE);
+            intent.removeExtra(ALERT);
+            intent.removeExtra(ALERT_ROUTE);
+        }
+        prune();
         root = new FrameLayout(this);
         root.addView(start = start());
         root.addView(knob = knob());
@@ -106,7 +125,17 @@ public final class Main extends Activity implements SharedPreferences.OnSharedPr
     }
 
     private void launch() {
-        startForegroundService(new Intent(this, Agent.class));
+        if (!Agent.stopping) startForegroundService(new Intent(this, Agent.class));
+    }
+
+    /** Leftover exports from a picker that was never answered. Keeps the one this screen may still save. */
+    private void prune() {
+        File[] files = getCacheDir().listFiles();
+        if (files == null) return;
+        for (File file : files) {
+            if (file.getName().startsWith(EXPORT) && file.getName().endsWith(TMP)
+                    && (download == null || !file.getPath().equals(download))) file.delete();
+        }
     }
 
     private int dp(float value) {
@@ -178,23 +207,23 @@ public final class Main extends Activity implements SharedPreferences.OnSharedPr
         view.setTypeface(Options.font(this));
         view.setTextSize(13);
         view.setGravity(Gravity.CENTER);
-        view.setMinHeight(dp(44));
+        view.setMinHeight(dp(48));
         view.setPadding(dp(18), 0, dp(18), 0);
         view.setFocusable(true);
         return view;
     }
 
     private void render() {
-        boolean ready = Agent.url != null, failed = Agent.error != null, detail = failed && Agent.log != null;
-        start.setVisibility(ready ? View.GONE : View.VISIBLE);
-        headline.setText(failed ? Agent.error : "Starting OpenCode");
+        boolean running = Agent.url != null, failed = Agent.error != null, detail = failed && Agent.log != null;
+        start.setVisibility(running && pageShown ? View.GONE : View.VISIBLE);
+        headline.setText(Agent.stopping ? "Stopping OpenCode" : failed ? Agent.error : "Starting OpenCode");
         progress.setVisibility(failed ? View.GONE : View.VISIBLE);
         scroll.setVisibility(detail ? View.VISIBLE : View.GONE);
         log.setText(detail ? Agent.log : "");
         if (detail) scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
         again.setVisibility(failed ? View.VISIBLE : View.GONE);
         copy.setVisibility(detail ? View.VISIBLE : View.GONE);
-        if (!ready) {
+        if (!running) {
             close();
         } else if (web == null || !Agent.url.equals(loaded)) {
             open();
@@ -243,7 +272,7 @@ public final class Main extends Activity implements SharedPreferences.OnSharedPr
         // For a keyboard, a switch or a screen reader, which do not go through the touches below.
         view.setFocusable(true);
         view.setOnClickListener(button -> startActivity(new Intent(this, Options.class)));
-        int size = dp(36), edge = dp(6);
+        int size = dp(48), edge = dp(6);
         view.setLayoutParams(new FrameLayout.LayoutParams(size, size));
         int slop = ViewConfiguration.get(this).getScaledTouchSlop();
         float[] start = new float[2];
@@ -309,6 +338,7 @@ public final class Main extends Activity implements SharedPreferences.OnSharedPr
         getWindow().getDecorView().setSystemUiVisibility(light
                 ? View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : 0);
         root.setBackgroundColor(background);
+        start.setBackgroundColor(background);
         if (web != null) web.setBackgroundColor(background);
         mark.setImageTintList(ColorStateList.valueOf(ink));
         headline.setTextColor(muted);
@@ -347,7 +377,10 @@ public final class Main extends Activity implements SharedPreferences.OnSharedPr
     private void restyle() {
         dark = Options.dark(this);
         paint(getColor(dark ? R.color.dark : R.color.light));
-        if (web != null) web.reload();
+        if (web != null) {
+            pageReady = false;
+            web.reload();
+        }
     }
 
     /** OpenCode's page, with one script added that runs before everything else in it. */
@@ -417,15 +450,12 @@ public final class Main extends Activity implements SharedPreferences.OnSharedPr
         /** Whether the phone lets this app show notifications at all. */
         @JavascriptInterface
         public boolean alerts() {
-            NotificationManager manager = getSystemService(NotificationManager.class);
-            NotificationChannel channel = manager.getNotificationChannel(ALERTS);
-            return manager.areNotificationsEnabled()
-                    && (channel == null || channel.getImportance() != NotificationManager.IMPORTANCE_NONE);
+            return alertsEnabled(Main.this);
         }
 
         /** OpenCode's own notifications, such as a finished session. Returns 0 when there is no need for one. */
         @JavascriptInterface
-        public int alert(String title, String text) {
+        public int alert(String title, String text, String target) {
             if (visible && focused) return 0;
             int id = alerts.incrementAndGet();
             NotificationManager manager = getSystemService(NotificationManager.class);
@@ -433,6 +463,9 @@ public final class Main extends Activity implements SharedPreferences.OnSharedPr
             channel.setDescription("When a session has finished or is waiting for you");
             manager.createNotificationChannel(channel);
             Intent open = new Intent(Main.this, Main.class).putExtra(ALERT, id);
+            if (target != null && target.startsWith("/") && !target.startsWith("//")) {
+                open.putExtra(ALERT_ROUTE, target);
+            }
             Notification.Builder alert = new Notification.Builder(Main.this, ALERTS)
                     .setSmallIcon(R.drawable.status)
                     .setContentTitle(title)
@@ -452,32 +485,88 @@ public final class Main extends Activity implements SharedPreferences.OnSharedPr
         /** A file the page made, such as an exported session. The phone asks where to put it. */
         @JavascriptInterface
         public void save(String name, String type, String base64) {
-            byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
+            byte[] bytes;
+            try {
+                bytes = Base64.decode(base64, Base64.DEFAULT);
+            } catch (IllegalArgumentException e) {
+                toast("Could not save the file");
+                return;
+            }
+            File file;
+            try {
+                file = File.createTempFile(EXPORT, TMP, getCacheDir());
+                try (OutputStream out = new FileOutputStream(file)) {
+                    out.write(bytes);
+                }
+            } catch (IOException | RuntimeException e) {
+                toast("Could not save the file");
+                return;
+            }
+            String path = file.getPath();
             runOnUiThread(() -> {
                 Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT)
                         .addCategory(Intent.CATEGORY_OPENABLE)
                         .setType(type.isEmpty() ? "application/octet-stream" : type)
                         .putExtra(Intent.EXTRA_TITLE, name);
+                download = path;
                 try {
                     startActivityForResult(create, SAVE);
-                    download = bytes;
                 } catch (ActivityNotFoundException e) {
+                    download = null;
+                    file.delete();
                     Toast.makeText(Main.this, "No app on this phone can save files", Toast.LENGTH_LONG).show();
                 }
             });
         }
     }
 
-    /** A notification was tapped: the page knows which session it was about. */
+    /** Whether session notifications can show, both for the app and for their channel. */
+    static boolean alertsEnabled(Context context) {
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        NotificationChannel channel = manager.getNotificationChannel(ALERTS);
+        return manager.areNotificationsEnabled()
+                && (channel == null || channel.getImportance() != NotificationManager.IMPORTANCE_NONE);
+    }
+
+    private void toast(String message) {
+        runOnUiThread(() -> Toast.makeText(Main.this, message, Toast.LENGTH_SHORT).show());
+    }
+
+    /** A notification was tapped: the page knows which session it was about while it is still loaded. */
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        int id = intent.getIntExtra(ALERT, 0);
-        if (id > 0 && web != null) web.evaluateJavascript("window.androidAlert && androidAlert(" + id + ")", null);
+        setIntent(intent);
+        if (intent.getIntExtra(ALERT, 0) > 0) {
+            pendingAlert = intent.getIntExtra(ALERT, 0);
+            alertRoute = intent.getStringExtra(ALERT_ROUTE);
+            intent.removeExtra(ALERT);
+            intent.removeExtra(ALERT_ROUTE);
+            openAlert();
+        }
+    }
+
+    /** Runs a pending notification once the page can answer it, and falls back to its saved session address. */
+    private void openAlert() {
+        if (pendingAlert == 0 || web == null || !pageReady || loaded == null) return;
+        int id = pendingAlert;
+        String target = alertRoute;
+        pendingAlert = 0;
+        alertRoute = null;
+        WebView page = web;
+        String origin = loaded;
+        page.evaluateJavascript("!!(window.androidAlert && androidAlert(" + id + "))", handled -> {
+            if ("true".equals(handled) || target == null || !target.startsWith("/") || target.startsWith("//")
+                    || web != page) return;
+            String url = Uri.parse(origin + target).buildUpon()
+                    .appendQueryParameter("auth_token", Agent.token()).build().toString();
+            page.loadUrl(url);
+        });
     }
 
     private void open() {
         close();
+        pageReady = false;
         loaded = Agent.url;
         web = new Page(this);
         web.setBackgroundColor(getColor(dark ? R.color.dark : R.color.light));
@@ -522,6 +611,7 @@ public final class Main extends Activity implements SharedPreferences.OnSharedPr
     }
 
     private void close() {
+        pageReady = pageShown = false;
         if (web == null) return;
         remember();
         root.removeView(web);
@@ -534,6 +624,9 @@ public final class Main extends Activity implements SharedPreferences.OnSharedPr
         super.onSaveInstanceState(state);
         remember();
         state.putString(ROUTE, route);
+        state.putInt(ALERT, pendingAlert);
+        state.putString(ALERT_ROUTE, alertRoute);
+        state.putString(DOWNLOAD, download);
     }
 
     private void browse(Uri uri) {
@@ -545,6 +638,20 @@ public final class Main extends Activity implements SharedPreferences.OnSharedPr
     }
 
     private final class Pages extends WebViewClient {
+        @Override
+        public void onPageStarted(WebView view, String url, Bitmap icon) {
+            if (view == web) pageReady = false;
+        }
+
+        @Override
+        public void onPageFinished(WebView view, String url) {
+            if (view == web) {
+                pageReady = pageShown = true;
+                render();
+                openAlert();
+            }
+        }
+
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
             if (request.getUrl().toString().startsWith(loaded + "/")) return false;
@@ -633,15 +740,25 @@ public final class Main extends Activity implements SharedPreferences.OnSharedPr
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         if (request == SAVE) {
-            byte[] bytes = download;
+            String path = download;
             download = null;
-            if (bytes == null || result != RESULT_OK || data == null || data.getData() == null) return;
+            if (result != RESULT_OK || data == null || data.getData() == null) {
+                if (path != null) new File(path).delete();
+                return;
+            }
+            Uri uri = data.getData();
             new Thread(() -> {
                 boolean saved = true;
-                try (OutputStream out = getContentResolver().openOutputStream(data.getData())) {
-                    out.write(bytes);
+                File file = path == null ? null : new File(path);
+                try (InputStream in = file != null && file.isFile() ? new FileInputStream(file) : null;
+                     OutputStream out = getContentResolver().openOutputStream(uri)) {
+                    if (in == null || out == null) throw new IOException("Missing export");
+                    byte[] buffer = new byte[8192];
+                    for (int n; (n = in.read(buffer)) > 0; ) out.write(buffer, 0, n);
                 } catch (IOException | RuntimeException e) {
                     saved = false;
+                } finally {
+                    if (file != null) file.delete();
                 }
                 String note = saved ? "Saved" : "Could not save the file";
                 runOnUiThread(() -> Toast.makeText(this, note, Toast.LENGTH_SHORT).show());

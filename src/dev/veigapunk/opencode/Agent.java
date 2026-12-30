@@ -56,43 +56,83 @@ public final class Agent extends Service {
     private final Handler main = new Handler(Looper.getMainLooper());
     /** How many sessions are working. Set on the main thread, like the rest. */
     static int working;
+    /** True between a Stop request and the child's exit. Read on the main thread. */
+    static boolean stopping;
     private static Agent service;
 
-    private Process process;
+    private Process process, retiring;
     private boolean restarting;
 
     @Override
     public int onStartCommand(Intent intent, int flags, int id) {
         service = this;
         if (intent != null && STOP.equals(intent.getAction())) {
-            stopForeground(true);
-            stopSelf();
+            stop();
             return START_NOT_STICKY;
         }
+        // A startForegroundService call (such as Restart from settings) must call startForeground
+        // even when a stop is still in progress, or the phone kills the app for not doing so.
         startForeground(1, notification());
+        if (stopping) return START_NOT_STICKY;
         if (restarting) return START_NOT_STICKY;
         if (process == null) {
             launch();
         } else if (intent != null && RESTART.equals(intent.getAction())) {
             // The old server must let go of the port first: the port is part of what the saved settings belong to.
-            Process old = process;
+            Process previous = process;
             process = null;
+            retiring = previous;
             restarting = true;
             update(null, null, null);
-            old.destroy();
             new Thread(() -> {
-                try {
-                    if (!old.waitFor(5, TimeUnit.SECONDS)) old.destroyForcibly().waitFor();
-                } catch (InterruptedException ignored) {
-                    // Start anyway.
-                }
+                terminate(previous);
                 main.post(() -> {
-                    if (restarting) launch();
+                    if (retiring == previous) retiring = null;
+                    if (restarting && !stopping) launch();
                     restarting = false;
                 });
             }, "restart").start();
         }
         return START_NOT_STICKY;
+    }
+
+    /** Keeps the service in front until the child is really gone, so the port is free before Start again. */
+    private void stop() {
+        if (stopping) return;
+        stopping = true;
+        restarting = false;
+        working = 0;
+        Process child = process != null ? process : retiring;
+        process = null;
+        retiring = null;
+        if (child == null) {
+            stopped();
+            return;
+        }
+        update(null, null, null);
+        getSystemService(NotificationManager.class).notify(1, notification());
+        new Thread(() -> {
+            terminate(child);
+            main.post(this::stopped);
+        }, "stop").start();
+    }
+
+    private void stopped() {
+        if (!stopping) return;
+        stopping = false;
+        update(null, "OpenCode is stopped", null);
+        stopForeground(true);
+        stopSelf();
+    }
+
+    private static void terminate(Process child) {
+        child.destroy();
+        try {
+            if (!child.waitFor(5, TimeUnit.SECONDS)) child.destroyForcibly().waitFor();
+        } catch (InterruptedException interrupted) {
+            child.destroyForcibly();
+            Thread.currentThread().interrupt();
+        }
     }
 
     private void launch() {
@@ -145,8 +185,12 @@ public final class Agent extends Service {
                 bin + "/opencode", "serve", "--hostname", "127.0.0.1", "--port", String.valueOf(port()));
         Map<String, String> env = builder.environment();
         for (String line : Options.of(this).getString(Options.ENV, "").split("\n")) {
-            int equals = line.indexOf('=');
-            if (equals > 0) env.put(line.substring(0, equals).trim(), line.substring(equals + 1).trim());
+            String name = envName(line);
+            if (name != null) env.put(name, line.substring(line.indexOf('=') + 1).trim());
+        }
+        // Android 9-13 has no vi; let git use prepared commit messages unless an editor was chosen.
+        if (blank(env.get("EDITOR")) && blank(env.get("VISUAL")) && blank(env.get("GIT_EDITOR"))) {
+            env.put("GIT_EDITOR", "true");
         }
         env.put("HOME", home.getPath());
         env.put("TMPDIR", tmp.getPath());
@@ -171,6 +215,26 @@ public final class Agent extends Service {
             init.start().waitFor();
         }
         return builder.start();
+    }
+
+    static String envName(String line) {
+        int equals = line.indexOf('=');
+        if (equals <= 0) return null;
+        String name = line.substring(0, equals).trim();
+        if (name.length() > 6 && name.startsWith("export") && Character.isWhitespace(name.charAt(6))) {
+            name = name.substring(7).trim();
+        }
+        return validKey(name) ? name : null;
+    }
+
+    private static boolean validKey(String name) {
+        if (name.isEmpty()) return false;
+        for (int i = 0; i < name.length(); i++) if (Character.isWhitespace(name.charAt(i))) return false;
+        return true;
+    }
+
+    private static boolean blank(String value) {
+        return value == null || value.trim().isEmpty();
     }
 
     private void unpack(String asset, File file) throws IOException {
@@ -272,6 +336,10 @@ public final class Agent extends Service {
         if (listener != null) listener.run();
     }
 
+    static boolean running() {
+        return service != null && service.process != null && service.process.isAlive() && !stopping;
+    }
+
     /** Shows the notification again. The phone drops it if it was posted before the user allowed notifications. */
     static void remind() {
         if (service != null && service.process != null) {
@@ -297,8 +365,8 @@ public final class Agent extends Service {
         PendingIntent options = PendingIntent.getActivity(this, 0, new Intent(this, Options.class), flags);
         return new Notification.Builder(this, "agent")
                 .setSmallIcon(R.drawable.status)
-                .setContentTitle(working == 0 ? "OpenCode is running" : "OpenCode is working")
-                .setContentText(working == 0 ? null : working == 1 ? "1 session" : working + " sessions")
+                .setContentTitle(stopping ? "OpenCode is stopping" : working == 0 ? "OpenCode is running" : "OpenCode is working")
+                .setContentText(stopping || working == 0 ? null : working == 1 ? "1 session" : working + " sessions")
                 .setContentIntent(open)
                 .setOnlyAlertOnce(true)
                 .setOngoing(true)
@@ -309,13 +377,16 @@ public final class Agent extends Service {
 
     @Override
     public void onDestroy() {
-        Process child = process;
+        Process child = process != null ? process : retiring;
         process = null;
+        retiring = null;
+        stopping = false;
         restarting = false;
         working = 0;
         service = null;
-        if (child != null) child.destroy();
+        if (child != null) new Thread(() -> terminate(child), "stop").start();
         if (error == null) update(null, "OpenCode is stopped", null);
+        super.onDestroy();
     }
 
     @Override
