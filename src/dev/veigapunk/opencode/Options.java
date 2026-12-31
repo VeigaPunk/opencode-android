@@ -20,6 +20,8 @@ import android.preference.PreferenceFragment;
 import android.preference.PreferenceManager;
 import android.provider.Settings;
 import android.text.InputType;
+import android.text.SpannableString;
+import android.text.style.TypefaceSpan;
 import android.widget.Toast;
 
 import java.util.Map;
@@ -98,6 +100,12 @@ public final class Options extends Activity {
         if (on(this, FONT_INTERFACE)) getTheme().applyStyle(R.style.Mono, true);
         super.onCreate(state);
         getActionBar().setDisplayHomeAsUpEnabled(true);
+        if (on(this, FONT_INTERFACE)) {
+            // The bar's title has a font of its own, which the theme does not reach.
+            SpannableString title = new SpannableString(getTitle());
+            title.setSpan(new TypefaceSpan(font(this)), 0, title.length(), 0);
+            getActionBar().setTitle(title);
+        }
         if (state == null) getFragmentManager().beginTransaction().replace(android.R.id.content, new List()).commit();
     }
 

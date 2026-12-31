@@ -99,8 +99,8 @@
         <SwitchPreference
             android:defaultValue="false"
             android:key="search"
-            android:summary="Searches go to Exa. When off, OpenCode offers search only with some providers."
-            android:title="Web search with every provider" />
+            android:summary="With every provider, through Exa. When off, OpenCode offers search only with some."
+            android:title="Web search" />
         <SwitchPreference
             android:defaultValue="true"
             android:key="compact"
