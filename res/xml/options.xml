@@ -8,12 +8,12 @@
             android:summary="%s"
             android:title="Theme" />
         <ListPreference
-            android:defaultValue="code"
-            android:entries="@array/font_names"
-            android:entryValues="@array/font_values"
-            android:key="font"
+            android:defaultValue=""
+            android:entries="@array/palette_names"
+            android:entryValues="@array/palette_values"
+            android:key="palette"
             android:summary="%s"
-            android:title="Font" />
+            android:title="Colours" />
         <ListPreference
             android:defaultValue="100"
             android:entries="@array/zoom_names"
@@ -21,29 +21,123 @@
             android:key="zoom"
             android:summary="%s"
             android:title="Text size" />
+    </PreferenceCategory>
+    <PreferenceCategory android:title="JetBrains Mono">
+        <SwitchPreference
+            android:defaultValue="true"
+            android:key="fontInterface"
+            android:summary="Menus, messages and this screen"
+            android:title="Interface" />
+        <SwitchPreference
+            android:defaultValue="true"
+            android:key="fontCode"
+            android:summary="Code blocks, files and changes"
+            android:title="Code" />
+        <SwitchPreference
+            android:defaultValue="true"
+            android:key="fontTerminal"
+            android:summary="With the Nerd Fonts icons"
+            android:title="Terminal" />
+    </PreferenceCategory>
+    <PreferenceCategory android:title="Screen">
+        <SwitchPreference
+            android:defaultValue="false"
+            android:key="full"
+            android:summary="Hide the phone's status and navigation bars. Swipe from an edge to see them."
+            android:title="Full screen" />
+        <ListPreference
+            android:defaultValue="phone"
+            android:entries="@array/rotation_names"
+            android:entryValues="@array/rotation_values"
+            android:key="rotation"
+            android:summary="%s"
+            android:title="Rotation" />
+        <ListPreference
+            android:defaultValue="never"
+            android:entries="@array/awake_names"
+            android:entryValues="@array/awake_values"
+            android:key="awake"
+            android:summary="%s"
+            android:title="Keep the screen on" />
         <SwitchPreference
             android:defaultValue="true"
             android:key="knob"
             android:summary="A button over OpenCode that opens this screen. Drag it anywhere. The notification opens this screen too."
             android:title="Settings button" />
-        <SwitchPreference
-            android:defaultValue="false"
-            android:key="screen"
-            android:summary="While OpenCode is open"
-            android:title="Keep the screen on" />
+    </PreferenceCategory>
+    <PreferenceCategory android:title="What the agent may do">
+        <ListPreference
+            android:defaultValue=""
+            android:entries="@array/permission_names"
+            android:entryValues="@array/permission_values"
+            android:key="mayEdit"
+            android:summary="%s"
+            android:title="Change files" />
+        <ListPreference
+            android:defaultValue=""
+            android:entries="@array/permission_names"
+            android:entryValues="@array/permission_values"
+            android:key="mayRun"
+            android:summary="%s"
+            android:title="Run commands" />
+        <ListPreference
+            android:defaultValue=""
+            android:entries="@array/permission_names"
+            android:entryValues="@array/permission_values"
+            android:key="mayFetch"
+            android:summary="%s"
+            android:title="Open web pages" />
+        <ListPreference
+            android:defaultValue=""
+            android:entries="@array/permission_names"
+            android:entryValues="@array/permission_values"
+            android:key="mayLeave"
+            android:summary="%s"
+            android:title="Work outside the project" />
     </PreferenceCategory>
     <PreferenceCategory android:title="Agent">
+        <SwitchPreference
+            android:defaultValue="false"
+            android:key="search"
+            android:summary="With every provider, through Exa. When off, OpenCode offers search only with some."
+            android:title="Web search" />
+        <SwitchPreference
+            android:defaultValue="true"
+            android:key="compact"
+            android:summary="Sum up older messages when the model runs out of room"
+            android:title="Shorten long sessions" />
+        <SwitchPreference
+            android:defaultValue="true"
+            android:key="claude"
+            android:summary="Use instructions written for Claude Code when a project has no AGENTS.md"
+            android:title="Read CLAUDE.md" />
+        <ListPreference
+            android:defaultValue="2"
+            android:entries="@array/timeout_names"
+            android:entryValues="@array/timeout_values"
+            android:key="timeout"
+            android:summary="%s, unless the agent asks for longer"
+            android:title="Time limit for commands" />
         <EditTextPreference
-            android:dialogMessage="One NAME=value on each line. Used the next time the agent starts."
+            android:inputType="textPersonName|textCapWords"
+            android:key="gitName"
+            android:singleLine="true"
+            android:title="Name in git commits" />
+        <EditTextPreference
+            android:inputType="textEmailAddress"
+            android:key="gitEmail"
+            android:singleLine="true"
+            android:title="Email in git commits" />
+        <EditTextPreference
+            android:dialogMessage="One NAME=value on each line"
             android:key="env"
             android:title="Environment variables" />
-        <Preference android:key="storage" android:title="Shared storage" />
+        <Preference
+            android:key="storage"
+            android:title="Shared storage" />
         <Preference android:key="alerts" android:title="Notifications" />
         <Preference android:key="battery" android:title="Battery" />
-        <Preference
-            android:key="restart"
-            android:summary="Sessions that are working stop"
-            android:title="Restart the agent" />
+        <Preference android:key="restart" android:title="Restart the agent" />
         <Preference
             android:key="stop"
             android:summary="Sessions that are working stop. The agent stays off until you tap Start again"
@@ -54,7 +148,11 @@
             <intent android:action="android.intent.action.VIEW" android:data="https://github.com/VeigaPunk/opencode-android" />
         </Preference>
         <Preference
+            android:key="reset"
+            android:summary="Keeps the environment variables and the name and email for git"
+            android:title="Reset these settings" />
+        <Preference
             android:selectable="false"
-            android:summary="Providers, models, themes and keyboard shortcuts are in OpenCode's own settings." />
+            android:summary="Providers, models, sounds, which notifications you get, and keyboard shortcuts are in OpenCode's own settings." />
     </PreferenceCategory>
 </PreferenceScreen>

@@ -14,7 +14,15 @@
   once("android.theme", app.theme + ":" + app.scheme, function () {
     localStorage.setItem("opencode-color-scheme", app.scheme)
   })
-  once("android.font", app.font, function () {
+  // Without a choice here, the theme picked in OpenCode stays.
+  once("android.palette", app.palette, function () {
+    if (!app.palette) return
+    localStorage.setItem("opencode-theme-id", app.palette)
+    // The colours OpenCode has saved belong to the theme before.
+    localStorage.removeItem("opencode-theme-css-light")
+    localStorage.removeItem("opencode-theme-css-dark")
+  })
+  once("android.font", [app.fontInterface, app.fontCode, app.fontTerminal].join(), function () {
     var saved = localStorage.getItem("settings.v3")
     var settings = {}
     try {
@@ -25,35 +33,42 @@
     if (saved === null) {
       settings.general = { layoutTransitionEligible: false, agentVisibilityInitialized: true, showCustomAgents: false }
     }
-    var mono = app.font === "system" ? "" : family
-    var sans = app.font === "all" ? family : ""
-    settings.appearance = Object.assign({}, settings.appearance, { mono: mono, terminal: mono, sans: sans })
+    settings.appearance = Object.assign({}, settings.appearance, {
+      sans: app.fontInterface ? family : "",
+      mono: app.fontCode ? family : "",
+      terminal: app.fontTerminal ? family : "",
+    })
     localStorage.setItem("settings.v3", JSON.stringify(settings))
   })
 
-  var faces = [["Regular", 400, "normal"], ["Bold", 700, "normal"], ["Italic", 400, "italic"], ["BoldItalic", 700, "italic"]]
+  var faces = [["regular", 400, "normal"], ["bold", 700, "normal"], ["italic", 400, "italic"], ["bold_italic", 700, "italic"]]
   var css = ""
   faces.forEach(function (face) {
-    css += '@font-face{font-family:"' + family + '";src:url(/android/font/JetBrainsMonoNLNerdFontMono-' + face[0] +
-      ".ttf);font-weight:" + face[1] + ";font-style:" + face[2] + "}"
+    css += '@font-face{font-family:"' + family + '";src:url(/android/font/' + face[0] + ");font-weight:" + face[1] +
+      ";font-style:" + face[2] + ";font-display:block}"
   })
   // OpenCode's new layout takes its text font from these two variables, not from the setting.
-  if (app.font === "all") {
+  if (app.fontInterface) {
     var text = '"' + family + '",sans-serif!important'
     css += ":root{--font-family-text:" + text + ";--v2-font-family-sans:" + text + "}"
   }
   var style = document.createElement("style")
   style.textContent = css
   document.head.appendChild(style)
+  var phone = document.createElement("link")
+  phone.rel = "stylesheet"
+  phone.href = "/android/phone.css"
+  document.head.appendChild(phone)
   // The terminal draws on a canvas and cannot wait for a font, so have it ready.
-  if (app.font !== "system") document.fonts.load('14px "' + family + '"')
+  if (app.fontTerminal) document.fonts.load('14px "' + family + '"')
 
   // Tell the app the page's background whenever the theme changes, so the system bars match it.
   var root = document.documentElement
   var queued = false
   function report() {
     queued = false
-    android.background(getComputedStyle(root).backgroundColor)
+    // The body has the colour of the chosen theme; the root has that of the default one.
+    android.background(getComputedStyle(document.body || root).backgroundColor)
   }
   function queue() {
     if (queued) return

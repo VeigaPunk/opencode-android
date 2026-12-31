@@ -11,6 +11,7 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
@@ -49,6 +50,9 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import org.json.JSONException;
+import org.json.JSONObject;
+
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -84,6 +88,8 @@ public final class Main extends Activity implements SharedPreferences.OnSharedPr
     private ScrollView scroll;
     private TextView headline, log, again, copy, knob;
     private boolean dark;
+    /** The colour that paint() was last given. */
+    private int painted;
     /** Read by the page's thread. */
     private volatile boolean visible, focused;
     private Page web;
@@ -228,6 +234,7 @@ public final class Main extends Activity implements SharedPreferences.OnSharedPr
         } else if (web == null || !Agent.url.equals(loaded)) {
             open();
         }
+        apply();
         // While sessions work, and a moment after, the page keeps up with them behind other apps too.
         root.removeCallbacks(rest);
         if (web != null && Agent.working > 0) web.awake(true);
@@ -330,13 +337,18 @@ public final class Main extends Activity implements SharedPreferences.OnSharedPr
 
     /** Colours everything outside the page like the page's own background. */
     private void paint(int background) {
+        painted = background;
         boolean light = Color.luminance(background) > 0.5;
         int ink = light ? 0xFF202020 : 0xFFEDEDED, muted = light ? 0xFF6F6F6F : 0xFFA0A0A0;
         int tint = light ? 0x14000000 : 0x1FFFFFFF, ripple = light ? 0x22000000 : 0x33FFFFFF;
         getWindow().setStatusBarColor(background);
         getWindow().setNavigationBarColor(background);
-        getWindow().getDecorView().setSystemUiVisibility(light
-                ? View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : 0);
+        int bars = light ? View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : 0;
+        if (options.getBoolean(Options.FULL, false)) {
+            bars |= View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
+        }
+        getWindow().getDecorView().setSystemUiVisibility(bars);
         root.setBackgroundColor(background);
         start.setBackgroundColor(background);
         if (web != null) web.setBackgroundColor(background);
@@ -356,15 +368,23 @@ public final class Main extends Activity implements SharedPreferences.OnSharedPr
     /** The settings that need no reload. */
     private void apply() {
         knob.setVisibility(options.getBoolean(Options.KNOB, true) ? View.VISIBLE : View.GONE);
-        if (options.getBoolean(Options.SCREEN, false)) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        String awake = options.getString(Options.AWAKE, "never");
+        boolean screen = awake.equals("always") || awake.equals("working") && Agent.working > 0;
+        if (screen) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        String rotation = options.getString(Options.ROTATION, "phone");
+        setRequestedOrientation(rotation.equals("portrait") ? ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT
+                : rotation.equals("landscape") ? ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE
+                : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
         if (web != null) web.getSettings().setTextZoom(Integer.parseInt(options.getString(Options.ZOOM, "100")));
     }
 
     @Override
     public void onSharedPreferenceChanged(SharedPreferences changed, String key) {
         apply();
-        if (Options.THEME.equals(key) || Options.FONT.equals(key)) restyle();
+        if (Options.FULL.equals(key)) paint(painted);
+        // Since Android 11, clearing all settings at once reports no key.
+        if (key == null || Options.PAGE.contains(key)) restyle();
     }
 
     @Override
@@ -373,15 +393,19 @@ public final class Main extends Activity implements SharedPreferences.OnSharedPr
         if (Options.dark(this) != dark) restyle();
     }
 
-    /** Theme and font are read by the page when it loads. */
+    /** Theme, colours and fonts are read by the page when it loads. Several changes at once make one load. */
     private void restyle() {
         dark = Options.dark(this);
         paint(getColor(dark ? R.color.dark : R.color.light));
-        if (web != null) {
-            pageReady = false;
-            web.reload();
-        }
+        root.removeCallbacks(reload);
+        root.post(reload);
     }
+
+    private final Runnable reload = () -> {
+        if (web == null) return;
+        pageReady = false;
+        web.reload();
+    };
 
     /** OpenCode's page, with one script added that runs before everything else in it. */
     private WebResourceResponse page(String url) throws IOException {
@@ -411,10 +435,31 @@ public final class Main extends Activity implements SharedPreferences.OnSharedPr
 
     /** That script: the choices from the settings, handed to assets/web/prelude.js. */
     private InputStream prelude() throws IOException {
-        String choices = "({theme:'" + options.getString(Options.THEME, "dark") + "',scheme:'"
-                + (Options.dark(this) ? "dark" : "light") + "',font:'" + options.getString(Options.FONT, "code") + "'});\n";
+        String choices;
+        try {
+            choices = new JSONObject()
+                    .put("theme", options.getString(Options.THEME, "dark"))
+                    .put("scheme", Options.dark(this) ? "dark" : "light")
+                    .put("palette", options.getString(Options.PALETTE, ""))
+                    .put("fontInterface", options.getBoolean(Options.FONT_INTERFACE, true))
+                    .put("fontCode", options.getBoolean(Options.FONT_CODE, true))
+                    .put("fontTerminal", options.getBoolean(Options.FONT_TERMINAL, true)).toString();
+        } catch (JSONException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+        choices = "(" + choices + ");\n";
         return new SequenceInputStream(getAssets().open("web/prelude.js"),
                 new ByteArrayInputStream(choices.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    private InputStream font(String name) throws IOException {
+        switch (name) {
+            case "regular": return getResources().openRawResource(R.font.mono_regular);
+            case "bold": return getResources().openRawResource(R.font.mono_bold);
+            case "italic": return getResources().openRawResource(R.font.mono_italic);
+            case "bold_italic": return getResources().openRawResource(R.font.mono_bold_italic);
+            default: throw new IOException(name);
+        }
     }
 
     private static byte[] read(InputStream in) throws IOException {
@@ -669,8 +714,11 @@ public final class Main extends Activity implements SharedPreferences.OnSharedPr
                 if (path.equals("/android/prelude.js")) {
                     return new WebResourceResponse("text/javascript", "utf-8", prelude());
                 }
+                if (path.equals("/android/phone.css")) {
+                    return new WebResourceResponse("text/css", "utf-8", getAssets().open("web/phone.css"));
+                }
                 if (path.startsWith("/android/font/")) {
-                    return new WebResourceResponse("font/ttf", null, getAssets().open("font/" + uri.getLastPathSegment()));
+                    return new WebResourceResponse("font/ttf", null, font(uri.getLastPathSegment()));
                 }
             } catch (IOException missing) {
                 // The server answers instead.

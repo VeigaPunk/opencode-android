@@ -1,0 +1,61 @@
+/* OpenCode's settings window keeps its desktop side bar on a phone and leaves half the width for the
+   settings themselves. Here the window takes the whole width and the side bar becomes a row of tabs. */
+@media (max-width: 639px) {
+  [data-component="dialog-v2"][data-variant="settings"] [data-slot="dialog-container"] {
+    width: calc(100vw - 16px) !important;
+    max-width: none !important;
+    height: calc(100dvh - 96px) !important;
+    max-height: none !important;
+  }
+  .settings-v2[data-component="tabs-v2"] {
+    flex-direction: column !important;
+  }
+  .settings-v2[data-component="tabs-v2"][data-variant="settings"][data-orientation="vertical"] [data-slot="tabs-v2-list"] {
+    flex: none;
+    flex-direction: row;
+    width: 100% !important;
+    min-width: 0 !important;
+    height: auto;
+    padding: 8px !important;
+    scrollbar-width: none;
+    overflow-x: auto;
+    border-right: 0;
+  }
+  .settings-v2 [data-slot="tabs-v2-list"] div:not([data-slot], [data-slot="tabs-v2-trigger-wrapper"] *) {
+    display: contents;
+  }
+  .settings-v2 [data-slot="tabs-v2-section-title"],
+  .settings-v2 .settings-v2-nav-footer {
+    display: none !important;
+  }
+  .settings-v2 [data-slot="tabs-v2-trigger-wrapper"] {
+    flex: none;
+    width: auto !important;
+    height: 36px !important;
+  }
+  .settings-v2 .settings-v2-panel {
+    flex: 1;
+    width: 100%;
+    min-height: 0;
+  }
+  .settings-v2 .settings-v2-tab-header {
+    padding: 24px 16px;
+  }
+  .settings-v2 .settings-v2-tab-body {
+    padding: 0 16px 24px;
+  }
+  .settings-v2 [data-component="settings-v2-list"] {
+    padding-inline: 16px;
+  }
+  .settings-v2 [data-slot="settings-v2-row-title"] {
+    line-height: 1.3;
+  }
+  /* A switch fits next to its text; wider controls keep the line below. */
+  .settings-v2 [data-component="settings-v2-row"]:has([data-slot="settings-v2-row-control"] [data-component="switch"]) {
+    flex-wrap: nowrap;
+  }
+  .settings-v2 [data-slot="settings-v2-row-control"]:has([data-component="switch"]) {
+    flex: none;
+    width: auto;
+  }
+}

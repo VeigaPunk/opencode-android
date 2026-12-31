@@ -12,29 +12,170 @@
         <item>system</item>
     </string-array>
 
-    <string-array name="font_names">
-        <item>JetBrains Mono for code and terminal</item>
-        <item>JetBrains Mono everywhere</item>
-        <item>OpenCode\'s own fonts</item>
+    <!-- The themes of OpenCode 1.19.6, by their ids in packages/ui/src/theme/themes. -->
+    <string-array name="palette_names">
+        <item>As set in OpenCode</item>
+        <item>OC-2, the default</item>
+        <item>AMOLED, pure black</item>
+        <item>Aura</item>
+        <item>Ayu</item>
+        <item>Carbonfox</item>
+        <item>Catppuccin</item>
+        <item>Catppuccin Frappe</item>
+        <item>Catppuccin Macchiato</item>
+        <item>Cobalt2</item>
+        <item>Cursor</item>
+        <item>Dracula</item>
+        <item>Everforest</item>
+        <item>Flexoki</item>
+        <item>GitHub</item>
+        <item>Gruvbox</item>
+        <item>Kanagawa</item>
+        <item>Lucent Orng</item>
+        <item>Material</item>
+        <item>Matrix</item>
+        <item>Mercury</item>
+        <item>Monokai</item>
+        <item>Night Owl</item>
+        <item>Nord</item>
+        <item>One Dark</item>
+        <item>One Dark Pro</item>
+        <item>OpenCode</item>
+        <item>Orng</item>
+        <item>Osaka Jade</item>
+        <item>Palenight</item>
+        <item>Rose Pine</item>
+        <item>Shades of Purple</item>
+        <item>Solarized</item>
+        <item>Synthwave \'84</item>
+        <item>Tokyonight</item>
+        <item>Vercel</item>
+        <item>Vesper</item>
+        <item>Zenburn</item>
     </string-array>
-    <string-array name="font_values">
-        <item>code</item>
-        <item>all</item>
-        <item>system</item>
+    <string-array name="palette_values">
+        <item></item>
+        <item>oc-2</item>
+        <item>amoled</item>
+        <item>aura</item>
+        <item>ayu</item>
+        <item>carbonfox</item>
+        <item>catppuccin</item>
+        <item>catppuccin-frappe</item>
+        <item>catppuccin-macchiato</item>
+        <item>cobalt2</item>
+        <item>cursor</item>
+        <item>dracula</item>
+        <item>everforest</item>
+        <item>flexoki</item>
+        <item>github</item>
+        <item>gruvbox</item>
+        <item>kanagawa</item>
+        <item>lucent-orng</item>
+        <item>material</item>
+        <item>matrix</item>
+        <item>mercury</item>
+        <item>monokai</item>
+        <item>nightowl</item>
+        <item>nord</item>
+        <item>one-dark</item>
+        <item>onedarkpro</item>
+        <item>opencode</item>
+        <item>orng</item>
+        <item>osaka-jade</item>
+        <item>palenight</item>
+        <item>rosepine</item>
+        <item>shadesofpurple</item>
+        <item>solarized</item>
+        <item>synthwave84</item>
+        <item>tokyonight</item>
+        <item>vercel</item>
+        <item>vesper</item>
+        <item>zenburn</item>
     </string-array>
 
     <string-array name="zoom_names">
+        <item>80%</item>
         <item>85%</item>
+        <item>90%</item>
+        <item>95%</item>
         <item>100%</item>
+        <item>105%</item>
+        <item>110%</item>
         <item>115%</item>
+        <item>120%</item>
         <item>130%</item>
+        <item>140%</item>
         <item>150%</item>
+        <item>175%</item>
+        <item>200%</item>
     </string-array>
     <string-array name="zoom_values">
+        <item>80</item>
         <item>85</item>
+        <item>90</item>
+        <item>95</item>
         <item>100</item>
+        <item>105</item>
+        <item>110</item>
         <item>115</item>
+        <item>120</item>
         <item>130</item>
+        <item>140</item>
         <item>150</item>
+        <item>175</item>
+        <item>200</item>
+    </string-array>
+
+    <string-array name="rotation_names">
+        <item>Same as the phone</item>
+        <item>Portrait</item>
+        <item>Landscape</item>
+    </string-array>
+    <string-array name="rotation_values">
+        <item>phone</item>
+        <item>portrait</item>
+        <item>landscape</item>
+    </string-array>
+
+    <string-array name="awake_names">
+        <item>Never</item>
+        <item>While a session is working</item>
+        <item>Always</item>
+    </string-array>
+    <string-array name="awake_values">
+        <item>never</item>
+        <item>working</item>
+        <item>always</item>
+    </string-array>
+
+    <string-array name="permission_names">
+        <item>As set in OpenCode</item>
+        <item>Allow</item>
+        <item>Ask first</item>
+        <item>Never</item>
+    </string-array>
+    <string-array name="permission_values">
+        <item></item>
+        <item>allow</item>
+        <item>ask</item>
+        <item>deny</item>
+    </string-array>
+
+    <string-array name="timeout_names">
+        <item>1 minute</item>
+        <item>2 minutes</item>
+        <item>5 minutes</item>
+        <item>10 minutes</item>
+        <item>30 minutes</item>
+        <item>60 minutes</item>
+    </string-array>
+    <string-array name="timeout_values">
+        <item>1</item>
+        <item>2</item>
+        <item>5</item>
+        <item>10</item>
+        <item>30</item>
+        <item>60</item>
     </string-array>
 </resources>

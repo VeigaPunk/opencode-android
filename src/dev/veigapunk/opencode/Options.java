@@ -2,6 +2,7 @@ package dev.veigapunk.opencode;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
@@ -16,39 +17,95 @@ import android.os.PowerManager;
 import android.preference.EditTextPreference;
 import android.preference.Preference;
 import android.preference.PreferenceFragment;
+import android.preference.PreferenceManager;
 import android.provider.Settings;
 import android.text.InputType;
+import android.text.SpannableString;
+import android.text.style.TypefaceSpan;
 import android.widget.Toast;
+
+import java.util.Map;
+import java.util.Set;
 
 /** The app's own settings. What OpenCode can set itself stays in OpenCode. */
 public final class Options extends Activity {
-    static final String THEME = "theme", FONT = "font", ZOOM = "zoom", KNOB = "knob", SCREEN = "screen", ENV = "env";
+    static final String THEME = "theme", PALETTE = "palette", ZOOM = "zoom";
+    static final String FONT_INTERFACE = "fontInterface", FONT_CODE = "fontCode", FONT_TERMINAL = "fontTerminal";
+    static final String FULL = "full", ROTATION = "rotation", AWAKE = "awake", KNOB = "knob";
+    static final String MAY_EDIT = "mayEdit", MAY_RUN = "mayRun", MAY_FETCH = "mayFetch", MAY_LEAVE = "mayLeave";
+    static final String SEARCH = "search", COMPACT = "compact", CLAUDE = "claude", TIMEOUT = "timeout";
+    static final String GIT_NAME = "gitName", GIT_EMAIL = "gitEmail", ENV = "env";
 
-    static SharedPreferences of(Context context) {
-        return context.getSharedPreferences(context.getPackageName() + "_preferences", MODE_PRIVATE);
+    /** What the page reads when it loads. */
+    static final Set<String> PAGE = Set.of(THEME, PALETTE, FONT_INTERFACE, FONT_CODE, FONT_TERMINAL);
+    /** What the agent reads when it starts. */
+    private static final String[] START = {MAY_EDIT, MAY_RUN, MAY_FETCH, MAY_LEAVE, SEARCH, COMPACT, CLAUDE, TIMEOUT,
+            GIT_NAME, GIT_EMAIL, ENV};
+
+    private static boolean prepared;
+
+    static synchronized SharedPreferences of(Context context) {
+        SharedPreferences options = context.getSharedPreferences(context.getPackageName() + "_preferences", MODE_PRIVATE);
+        if (!prepared) {
+            prepared = true;
+            upgrade(options);
+            // Every setting has a value from here on, so the defaults are written down in options.xml alone.
+            PreferenceManager.setDefaultValues(context, R.xml.options, true);
+        }
+        return options;
+    }
+
+    /** Version 1190604 split two settings of 1190603 into finer ones. */
+    private static void upgrade(SharedPreferences options) {
+        SharedPreferences.Editor edit = options.edit();
+        // "code" was the default, so only the other two values were somebody's choice.
+        if (options.getString("font", "code").equals("system")) {
+            edit.putBoolean(FONT_INTERFACE, false).putBoolean(FONT_CODE, false).putBoolean(FONT_TERMINAL, false);
+        }
+        if (options.getBoolean("screen", false)) edit.putString(AWAKE, "always");
+        edit.remove("font").remove("screen").apply();
+    }
+
+    static boolean on(Context context, String key) {
+        return of(context).getBoolean(key, false);
+    }
+
+    static String text(Context context, String key) {
+        return of(context).getString(key, "");
+    }
+
+    /** Everything the agent was, or would be, started with. */
+    static String start(Context context) {
+        Map<String, ?> all = of(context).getAll();
+        StringBuilder values = new StringBuilder();
+        for (String key : START) values.append(all.get(key)).append('\0');
+        return values.toString();
     }
 
     static boolean dark(Context context) {
-        String theme = of(context).getString(THEME, "dark");
-        if (!theme.equals("system")) return theme.equals("dark");
+        String theme = text(context, THEME);
+        if (!theme.equals("system")) return !theme.equals("light");
         int night = context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
         return night == Configuration.UI_MODE_NIGHT_YES;
     }
 
-    private static Typeface font;
-
+    /** For the app's own words on its start screen, whatever the interface uses. */
     static Typeface font(Context context) {
-        if (font == null) {
-            font = Typeface.createFromAsset(context.getAssets(), "font/JetBrainsMonoNLNerdFontMono-Regular.ttf");
-        }
-        return font;
+        return context.getResources().getFont(R.font.mono);
     }
 
     @Override
     protected void onCreate(Bundle state) {
         setTheme(dark(this) ? R.style.Options : R.style.Options_Light);
+        if (on(this, FONT_INTERFACE)) getTheme().applyStyle(R.style.Mono, true);
         super.onCreate(state);
         getActionBar().setDisplayHomeAsUpEnabled(true);
+        if (on(this, FONT_INTERFACE)) {
+            // The bar's title has a font of its own, which the theme does not reach.
+            SpannableString title = new SpannableString(getTitle());
+            title.setSpan(new TypefaceSpan(font(this)), 0, title.length(), 0);
+            getActionBar().setTitle(title);
+        }
         if (state == null) getFragmentManager().beginTransaction().replace(android.R.id.content, new List()).commit();
     }
 
@@ -102,6 +159,15 @@ public final class Options extends Activity {
                         : new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, self));
                 return true;
             });
+            findPreference("reset").setOnPreferenceClickListener(row -> {
+                new AlertDialog.Builder(app)
+                        .setTitle("Reset these settings?")
+                        .setMessage("OpenCode's own settings, your projects and your sessions stay as they are.")
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Reset", (dialog, button) -> reset())
+                        .show();
+                return true;
+            });
             findPreference("restart").setOnPreferenceClickListener(row -> {
                 app.startForegroundService(new Intent(app, Agent.class).setAction(Agent.RESTART));
                 Toast.makeText(app, "Restarting the agent", Toast.LENGTH_SHORT).show();
@@ -122,6 +188,16 @@ public final class Options extends Activity {
             } catch (PackageManager.NameNotFoundException impossible) {
                 throw new IllegalStateException(impossible);
             }
+        }
+
+        private void reset() {
+            Activity app = getActivity();
+            SharedPreferences options = of(app);
+            options.edit().clear().putString(ENV, options.getString(ENV, ""))
+                    .putString(GIT_NAME, options.getString(GIT_NAME, ""))
+                    .putString(GIT_EMAIL, options.getString(GIT_EMAIL, "")).commit();
+            PreferenceManager.setDefaultValues(app, R.xml.options, true);
+            app.recreate();
         }
 
         /** These screens belong to the phone, and not every phone has every one. */
@@ -178,17 +254,24 @@ public final class Options extends Activity {
 
         @Override
         public void onSharedPreferenceChanged(SharedPreferences options, String key) {
-            if (THEME.equals(key)) getActivity().recreate();
+            if (THEME.equals(key) || FONT_INTERFACE.equals(key)) getActivity().recreate();
             else describe();
         }
 
         /** The values are not shown, because they are often keys. */
         private void describe() {
             int count = 0;
-            for (String line : of(getActivity()).getString(ENV, "").split("\n")) {
+            for (String line : text(getActivity(), ENV).split("\n")) {
                 if (Agent.envName(line) != null) count++;
             }
             findPreference(ENV).setSummary(count == 0 ? "None" : count == 1 ? "1 is set" : count + " are set");
+            String name = text(getActivity(), GIT_NAME), email = text(getActivity(), GIT_EMAIL);
+            findPreference(GIT_NAME).setSummary(name.isEmpty() ? "OpenCode" : name);
+            findPreference(GIT_EMAIL).setSummary(email.isEmpty() ? "opencode@localhost" : email);
+            boolean waiting = Agent.started != null && !Agent.started.equals(start(getActivity()));
+            findPreference("restart").setSummary(waiting
+                    ? "Restart to use your changes. Sessions that are working stop."
+                    : "Sessions that are working stop");
             findPreference("storage").setSummary(granted()
                     ? "The agent can work in /sdcard"
                     : "Let the agent work in /sdcard, outside the app's own storage");

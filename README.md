@@ -12,7 +12,7 @@ This is an unofficial build. It is not made or endorsed by the OpenCode team.
 2. Open OpenCode, go to Settings, then Providers, and sign in or paste a key.
 3. Type what you want built. A first project is already open.
 
-It opens in dark mode, with JetBrains Mono for code and the terminal. The gear button at the top right opens the app's [settings](#settings).
+It opens in dark mode, in JetBrains Mono. The gear button at the top right opens the app's [settings](#settings).
 
 ## On a phone
 
@@ -21,6 +21,7 @@ OpenCode's interface is made for a browser on a computer. The app fills in what 
 - **Notifications.** When a session has finished, asks a question or needs a permission while OpenCode is not on screen, the phone tells you. Tap the notification to open that session. OpenCode's own settings choose which of these you get.
 - **Work goes on in the background.** A session keeps working, and the interface keeps up with it, while you use other apps or the screen is off. The notification of the agent says how many sessions are working.
 - **Saving files.** Export a session or download an attachment, and Android asks where to save it.
+- **OpenCode's settings.** Their window uses the whole width of the phone, with the sections in a row at the top ([`phone.css`](assets/web/phone.css)).
 - **Back.** It closes an open dialog or menu first, then goes back a page, then leaves the app with the agent still running.
 - **When something goes wrong.** If the agent cannot start, or stops, the app shows what it said last, with buttons to start it again and to copy the log.
 
@@ -52,16 +53,29 @@ The gear button opens them. So do the Settings action on the notification and a 
 | Setting | Choices |
 |---|---|
 | Theme | Dark, light, or the same as the phone. Dark at first. |
-| Font | JetBrains Mono for code and the terminal, JetBrains Mono for everything, or OpenCode's own fonts |
-| Text size | 85% to 150% |
-| Keep the screen on | While OpenCode is open |
-| Environment variables | One `NAME=value` per line, given to the agent when it starts. For keys, proxies and OpenCode's own switches. |
+| Colours | Any of OpenCode's 37 themes, such as AMOLED, Catppuccin or Nord. Each has a dark and a light side. |
+| Text size | 80% to 200%, in 14 steps |
+| JetBrains Mono | On or off for the interface, for code and for the terminal. On at first. |
+| Full screen | Hides the phone's status and navigation bars |
+| Rotation | Same as the phone, portrait or landscape |
+| Keep the screen on | Never, while a session is working, or always |
+| Settings button | Shows or hides the gear |
+| What the agent may do | Allow, ask first or never, for each of: changing files, running commands, opening web pages, and working outside the project |
+| Web search | Offers search with every provider, through Exa |
+| Shorten long sessions | Sums up older messages when the model runs out of room |
+| Read CLAUDE.md | Uses instructions written for Claude Code when a project has no `AGENTS.md` |
+| Time limit for commands | 1 minute to 1 hour, unless the agent asks for longer |
+| Name and email in git commits | Used where a project or `~/.gitconfig` sets no other |
+| Environment variables | One `NAME=value` per line. For keys, proxies and OpenCode's other switches. |
 | Shared storage | Lets the agent work in `/sdcard` |
 | Notifications | Opens the phone's notification settings for the app |
 | Battery | Asks the phone to let the agent work in the background without limits |
 | Restart or stop the agent | |
+| Reset these settings | Keeps the environment variables and the git name and email |
 
-Theme and font are written into OpenCode's own settings when you change them here. You can still fine-tune them there, where the other themes are too. The app hands them over in a small script, [`prelude.js`](assets/web/prelude.js), that it adds to the top of OpenCode's page as the page loads. Providers, models and keyboard shortcuts are in OpenCode's settings only.
+The agent reads its settings, from "What the agent may do" down to the environment variables, when it starts. The Restart row says when a change is waiting for that. An environment variable you set yourself wins over the setting for the same thing.
+
+Theme, colours and fonts are written into OpenCode's own settings when you change them here. You can still fine-tune them there. The app hands them over in a small script, [`prelude.js`](assets/web/prelude.js), that it adds to the top of OpenCode's page as the page loads. Providers, models and keyboard shortcuts are in OpenCode's settings only.
 
 ## Good to know
 

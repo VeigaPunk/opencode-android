@@ -15,6 +15,9 @@ import android.system.Os;
 import android.util.Base64;
 import android.util.Log;
 
+import org.json.JSONException;
+import org.json.JSONObject;
+
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
@@ -46,6 +49,8 @@ public final class Agent extends Service {
     /** What the agent last printed, when that explains the error. */
     static String log;
     static String password;
+    /** The settings the running agent was started with; null while there is none. */
+    static String started;
     /** The project a new install opens on; null once the user has been here before. */
     static String firstProject;
     static Runnable listener;
@@ -81,6 +86,7 @@ public final class Agent extends Service {
             // The old server must let go of the port first: the port is part of what the saved settings belong to.
             Process previous = process;
             process = null;
+            started = null;
             retiring = previous;
             restarting = true;
             update(null, null, null);
@@ -104,6 +110,7 @@ public final class Agent extends Service {
         working = 0;
         Process child = process != null ? process : retiring;
         process = null;
+        started = null;
         retiring = null;
         if (child == null) {
             stopped();
@@ -177,6 +184,9 @@ public final class Agent extends Service {
             file.setExecutable(true);
         }
 
+        identify(bin);
+        started = Options.start(this);
+
         byte[] secret = new byte[24];
         new SecureRandom().nextBytes(secret);
         password = Base64.encodeToString(secret, Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
@@ -184,7 +194,7 @@ public final class Agent extends Service {
         ProcessBuilder builder = new ProcessBuilder(
                 bin + "/opencode", "serve", "--hostname", "127.0.0.1", "--port", String.valueOf(port()));
         Map<String, String> env = builder.environment();
-        for (String line : Options.of(this).getString(Options.ENV, "").split("\n")) {
+        for (String line : Options.text(this, Options.ENV).split("\n")) {
             String name = envName(line);
             if (name != null) env.put(name, line.substring(line.indexOf('=') + 1).trim());
         }
@@ -192,6 +202,7 @@ public final class Agent extends Service {
         if (blank(env.get("EDITOR")) && blank(env.get("VISUAL")) && blank(env.get("GIT_EDITOR"))) {
             env.put("GIT_EDITOR", "true");
         }
+        configure(env);
         env.put("HOME", home.getPath());
         env.put("TMPDIR", tmp.getPath());
         env.put("PATH", bin + ":" + env.get("PATH"));
@@ -215,6 +226,33 @@ public final class Agent extends Service {
             init.start().waitFor();
         }
         return builder.start();
+    }
+
+    /** Turns the settings into OpenCode's own switches. A variable the user has set by name wins. */
+    private void configure(Map<String, String> env) throws JSONException {
+        JSONObject may = new JSONObject();
+        String[][] tools = {{"edit", Options.MAY_EDIT}, {"bash", Options.MAY_RUN}, {"webfetch", Options.MAY_FETCH},
+                {"external_directory", Options.MAY_LEAVE}};
+        for (String[] tool : tools) {
+            String choice = Options.text(this, tool[1]);
+            if (!choice.isEmpty()) may.put(tool[0], choice);
+        }
+        if (may.length() > 0) env.putIfAbsent("OPENCODE_PERMISSION", may.toString());
+        if (Options.on(this, Options.SEARCH)) env.putIfAbsent("OPENCODE_ENABLE_EXA", "1");
+        if (!Options.on(this, Options.COMPACT)) env.putIfAbsent("OPENCODE_DISABLE_AUTOCOMPACT", "1");
+        if (!Options.on(this, Options.CLAUDE)) env.putIfAbsent("OPENCODE_DISABLE_CLAUDE_CODE_PROMPT", "1");
+        env.putIfAbsent("OPENCODE_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS",
+                String.valueOf(Integer.parseInt(Options.text(this, Options.TIMEOUT)) * 60_000));
+    }
+
+    /** Writes the name and email into git's system file, so that a project's own or ~/.gitconfig still win. */
+    private void identify(File bin) throws IOException, InterruptedException {
+        String[][] entries = {{"user.name", Options.GIT_NAME}, {"user.email", Options.GIT_EMAIL}};
+        for (String[] entry : entries) {
+            String value = Options.text(this, entry[1]).trim();
+            if (value.isEmpty()) continue;
+            new ProcessBuilder(bin + "/git", "config", "--file", bin + "/gitconfig", entry[0], value).start().waitFor();
+        }
     }
 
     static String envName(String line) {
@@ -379,6 +417,7 @@ public final class Agent extends Service {
     public void onDestroy() {
         Process child = process != null ? process : retiring;
         process = null;
+        started = null;
         retiring = null;
         stopping = false;
         restarting = false;
