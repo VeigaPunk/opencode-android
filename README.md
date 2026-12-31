@@ -9,7 +9,7 @@ This is an unofficial build. It is not made or endorsed by the OpenCode team.
 ## Install
 
 1. Download [`opencode-1.19.6-arm64-v8a.apk`](opencode-1.19.6-arm64-v8a.apk) on the phone and open it. Allow your browser to install apps if Android asks.
-2. Open OpenCode, go to Settings, then Providers, and sign in or paste a key.
+2. Open OpenCode, go to Settings, then Providers, and sign in or paste a key. You can also [use an Open Design plan](#use-it-with-an-open-design-plan).
 3. Type what you want built. A first project is already open.
 
 It opens in dark mode, with JetBrains Mono for code and the terminal. The gear button at the top right opens the app's [settings](#settings).
@@ -62,6 +62,34 @@ The gear button opens them. So do the Settings action on the notification and a 
 | Restart or stop the agent | |
 
 Theme and font are written into OpenCode's own settings when you change them here. You can still fine-tune them there, where the other themes are too. The app hands them over in a small script, [`prelude.js`](assets/web/prelude.js), that it adds to the top of OpenCode's page as the page loads. Providers, models and keyboard shortcuts are in OpenCode's settings only.
+
+## Use it with an Open Design plan
+
+[Open Design](https://go.open-design.ai/?utm_source=affiliate&utm_medium=creator&utm_campaign=affiliate_evergreen&utm_content=aff_043) plans include coding models behind one API key, and OpenCode can use them on the phone. That is a referral link: we may earn a commission if you subscribe, at no extra cost to you. The app works the same with any other provider.
+
+1. Subscribe, then create a key at [open-design.ai/cloud/api-keys](https://open-design.ai/cloud/api-keys). It starts with `sk-amr-`.
+2. In the app, press the gear button and open Environment variables. Paste these two lines and put your key in the first one. The second is one long line.
+
+```
+OPENDESIGN_API_KEY=your-key
+OPENCODE_CONFIG_CONTENT={"provider":{"opendesign":{"npm":"@ai-sdk/openai-compatible","name":"Open Design","options":{"baseURL":"https://amr-link.open-design.ai/v1","apiKey":"{env:OPENDESIGN_API_KEY}"},"models":{"deepseek-v4.1-flash":{"name":"DeepSeek V4.1 Flash","limit":{"context":1048000,"output":131072}},"kimi-k3.2-flash":{"name":"Kimi K3.2 Flash"}}}},"model":"opendesign/deepseek-v4.1-flash"}
+```
+
+3. Choose Restart the agent. New sessions use DeepSeek V4.1 Flash, and Kimi K3.2 Flash is in the model list.
+
+To add a model, copy its exact ID from Open Design into `models`. Which models you can use, and how much, depends on your plan.
+
+These two lines were tested with OpenCode 1.19.6 on a computer against a stand-in for Open Design's API. They have not yet been tried on a phone or with a real key. [Open an issue](https://github.com/VeigaPunk/opencode-android/issues) if something does not match.
+
+### Em português
+
+Os planos do [Open Design](https://go.open-design.ai/?utm_source=affiliate&utm_medium=creator&utm_campaign=affiliate_evergreen&utm_content=aff_043) incluem modelos de programação com uma única chave de API, e o OpenCode pode usá-los no celular. Esse é um link de indicação: podemos receber uma comissão se você assinar, sem custo extra para você.
+
+1. Assine e crie uma chave em [open-design.ai/cloud/api-keys](https://open-design.ai/cloud/api-keys). Ela começa com `sk-amr-`.
+2. No app, toque na engrenagem e abra Environment variables. Cole as duas linhas acima e coloque a sua chave na primeira. A segunda é uma linha só, bem longa.
+3. Reinicie o agente. As novas sessões usam o DeepSeek V4.1 Flash, e o Kimi K3.2 Flash aparece na lista de modelos.
+
+Os modelos e os limites dependem do seu plano. A configuração foi testada em um computador com um servidor de teste, ainda não em um celular nem com uma chave real.
 
 ## Good to know
 
