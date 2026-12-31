@@ -1,9 +1,14 @@
 <resources>
-    <!-- The backgrounds of OpenCode's dark and light themes. -->
+    <!-- The backgrounds of OpenCode's page in its own dark and light themes, and of the panels on it. -->
     <color name="dark">#080808</color>
+    <color name="dark_panel">#1A1A1A</color>
     <color name="light">#FAFAFA</color>
+    <color name="light_panel">#FFFFFF</color>
+    <color name="accent_dark">#FAB283</color>
+    <color name="accent_light">#B5622B</color>
 
     <style name="App" parent="android:Theme.Material.NoActionBar">
+        <item name="android:colorAccent">@color/accent_dark</item>
         <item name="android:windowBackground">@color/dark</item>
         <item name="android:statusBarColor">@color/dark</item>
         <item name="android:navigationBarColor">@color/dark</item>
@@ -12,18 +17,35 @@
     <style name="Options" parent="android:Theme.Material">
         <item name="android:colorPrimary">@color/dark</item>
         <item name="android:colorPrimaryDark">@color/dark</item>
-        <item name="android:colorAccent">#FAB283</item>
+        <item name="android:colorAccent">@color/accent_dark</item>
+        <item name="android:colorBackgroundFloating">@color/dark_panel</item>
         <item name="android:windowBackground">@color/dark</item>
         <item name="android:navigationBarColor">@color/dark</item>
+        <item name="android:actionBarStyle">@style/Bar</item>
     </style>
 
     <style name="Options.Light" parent="android:Theme.Material.Light">
         <item name="android:colorPrimary">@color/light</item>
         <item name="android:colorPrimaryDark">@color/light</item>
-        <item name="android:colorAccent">#B5622B</item>
+        <item name="android:colorAccent">@color/accent_light</item>
+        <item name="android:colorBackgroundFloating">@color/light_panel</item>
         <item name="android:windowBackground">@color/light</item>
         <item name="android:navigationBarColor">@color/light</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:actionBarStyle">@style/Bar.Light</item>
+    </style>
+
+    <!-- Laid over either of them when the interface uses JetBrains Mono. -->
+    <style name="Mono">
+        <item name="android:fontFamily">@font/mono</item>
+    </style>
+
+    <!-- Flat, like OpenCode's own title bar. -->
+    <style name="Bar" parent="android:Widget.Material.ActionBar.Solid">
+        <item name="android:elevation">0dp</item>
+    </style>
+    <style name="Bar.Light" parent="android:Widget.Material.Light.ActionBar.Solid">
+        <item name="android:elevation">0dp</item>
     </style>
 </resources>
